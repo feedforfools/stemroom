@@ -31,7 +31,8 @@ export default function EnterPage() {
 
   return (
     <main className="flex flex-1 items-center justify-center p-6">
-      <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
+      {/* method="post": without JS the browser must never put the password in the URL */}
+      <form method="post" onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-2xl font-semibold">{en.enter.title}</h1>
         <label className="flex flex-col gap-1 text-sm text-zinc-300">
           {en.enter.passwordLabel}
