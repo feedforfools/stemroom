@@ -1,0 +1,24 @@
+{
+  "name": "stemroom",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "vitest run",
+    "fixtures": "node fixtures/generate.ts",
+    "dev": "pnpm --filter @stemroom/web dev",
+    "db:generate": "pnpm --filter @stemroom/web db:generate",
+    "db:migrate": "pnpm --filter @stemroom/web db:migrate"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "midi-file": "^1.2.4",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

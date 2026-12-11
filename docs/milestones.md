@@ -1,0 +1,22 @@
+# Build milestones
+
+The plan in `project-plan.md` describes parallel workstreams (WS0–WS8). We build them one after another instead, so each milestone ends in something you can run and check before the next one starts.
+
+Each milestone ends with: green `pnpm typecheck && pnpm test`, one commit (or a few) on `main`, and a short "How to check" list below.
+
+| # | Milestone | Plan IDs | You check it by |
+| --- | --- | --- | --- |
+| M1 | Foundation: pnpm monorepo, Next.js skeleton, `packages/shared` zod contracts, Drizzle schema + migration, i18n module, robots/noindex, CI, fixture song generator | WS0, section 6, NFR-15, AUTH-7 | `pnpm install`, `pnpm typecheck`, `pnpm test`, `pnpm fixtures`, `pnpm db:migrate`, `pnpm dev` shows a page |
+| M2 | Tempo package: MIDI → TempoMap, time ↔ bar.beat math, `beatsBetween` | WS1, TM-1..3 | Unit tests on the fixture MIDI (tempo change, 3/4 bar, markers) |
+| M3 | Audio engine + `/dev/engine` page: load from local fixture files, play/pause/seek/loop, mixer, click, count-in, mix render to WAV; AAC priming spike (SP-1) | WS2, SP-1, EN-*, CLK-*, CNT-* | Open `/dev/engine`, play the fixture, listen to click vs. drum stem, loop, mute/solo, download WAV |
+| M4 | Backend: cookie auth, `/enter` and `/who` pages, all API routes, R2 signer, import endpoint, API tests (PGlite) | WS4, AUTH-*, API-*, ST-4 | Log in locally, `curl` the API, API tests green |
+| M5 | Ingest CLI → R2 → import endpoint | WS3, ST-1..5, NFR-4 | `pnpm ingest fixtures/...` against your real R2 bucket and local app |
+| M6 | Setlist + song page: transport, timeline, waveforms, mixer, loop UI, mix save/restore, downloads, phone layout | WS5, SL-*, LD-*, MIX-*, TR-*, LP-*, DL-*, UI-* | Full study flow in the browser on the fixture song |
+| M7 | Comments | WS6, CM-*, LP-4 | Two browsers, two members, comment/reply/like/resolve |
+| M8 | Admin UI | WS7, AD-* | Members, setlist order, archive, tempo offset |
+| M9 | E2E (Playwright), Vercel + Neon + R2 deploy, device checklist | WS8, section 12 | Preview deployment, device report |
+
+## Deviations from the plan
+
+- No `FakeEngine` and no API stubs: they exist so parallel agents can work against fakes. Building in order, the real engine (M3) and real API (M4) arrive before the UI that uses them (M6).
+- Generated fixture audio is not committed (`fixtures/out/` is git-ignored); `pnpm fixtures` rebuilds it.

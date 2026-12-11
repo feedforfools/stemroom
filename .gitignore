@@ -1,0 +1,9 @@
+node_modules
+.next
+.env*
+!.env.example
+fixtures/out/
+coverage
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
