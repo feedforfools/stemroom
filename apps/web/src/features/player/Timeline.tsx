@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode, RefObject } from 'react';
-import type { TrackSlot } from '@stemroom/shared';
+import type { CommentTrackSlot, TrackSlot } from '@stemroom/shared';
 import type { TempoTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
 import TimelineLane from './TimelineLane.tsx';
@@ -14,7 +14,9 @@ import { useCanvas } from './useCanvas.ts';
 
 const t = en.player;
 const MIN_LABEL_PX = 28;
-const DRAG_PX = 4; // LP-1: movement beyond this on the ruler is a loop drag, not a seek
+const DRAG_PX = 4; // LP-1: movement beyond this on the ruler is a loop drag, not a seek; CM-3 the same on a lane
+const LONG_PRESS_MS = 500; // CM-3: touch
+const PRESS_TOLERANCE_PX = 10;
 
 export type TimelineProps = {
   timeline: TempoTimeline;
@@ -30,6 +32,10 @@ export type TimelineProps = {
   loopOn: boolean;
   snap: boolean;
   onLoop: (region: Region, on?: boolean) => void;
+  // M7 comments: markers of a lane, the draft range being created, and the gesture that creates one (CM-3)
+  laneOverlay: (lane: CommentTrackSlot | null, width: number) => ReactNode;
+  commentDraft: { lane: CommentTrackSlot | null; region: Region } | null;
+  onCommentDraft: (lane: CommentTrackSlot | null, region: Region) => void;
 };
 
 function ClickLane({ beats, durationSec, audible }: { beats: { sec: number; isDownbeat: boolean }[]; durationSec: number; audible: boolean }) {
@@ -50,7 +56,7 @@ function ClickLane({ beats, durationSec, audible }: { beats: { sec: number; isDo
 }
 
 // Layout of plan section 10: left column of strips, right column of lanes, rows aligned.
-export default function Timeline({ timeline, durationSec, tracks, clickStrip, countStrip, clickAudible, playheadRef, widthRef, onSeek, loop, loopOn, snap, onLoop }: TimelineProps) {
+export default function Timeline({ timeline, durationSec, tracks, clickStrip, countStrip, clickAudible, playheadRef, widthRef, onSeek, loop, loopOn, snap, onLoop, laneOverlay, commentDraft, onCommentDraft }: TimelineProps) {
   const [lanesEl, setLanesEl] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
 
@@ -155,8 +161,82 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
     );
   };
 
+  // CM-3: a drag on a lane makes a draft range on that lane; a touch long-press makes a point. A plain click still seeks.
+  const [laneDrag, setLaneDrag] = useState<{ lane: CommentTrackSlot | null; region: Region } | null>(null);
+  const press = useRef<{ lane: CommentTrackSlot | null; x0: number; y0: number; touch: boolean; moved: boolean; long: boolean; timer?: number } | null>(null);
+  const swallowClick = useRef(false);
+  useEffect(() => () => window.clearTimeout(press.current?.timer), []);
+  const endPress = () => {
+    window.clearTimeout(press.current?.timer);
+    press.current = null;
+    setLaneDrag(null);
+  };
+  const laneGesture = (lane: CommentTrackSlot | null) => ({
+    onContextMenu: (e: { preventDefault: () => void }) => {
+      if (press.current?.touch) e.preventDefault();
+    },
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+      const el = e.currentTarget;
+      const p = { lane, x0: e.clientX, y0: e.clientY, touch: e.pointerType === 'touch', moved: false, long: false, timer: undefined as number | undefined };
+      if (p.touch) {
+        p.timer = window.setTimeout(() => {
+          p.long = true;
+          swallowClick.current = true;
+          const sec = timeAt(p.x0, el);
+          onCommentDraft(lane, { startSec: sec, endSec: sec });
+        }, LONG_PRESS_MS);
+      } else el.setPointerCapture(e.pointerId);
+      press.current = p;
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+      const p = press.current;
+      if (!p || p.long) return;
+      if (p.touch && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > PRESS_TOLERANCE_PX) window.clearTimeout(p.timer);
+      if (!p.moved && Math.abs(e.clientX - p.x0) <= DRAG_PX) return;
+      if (p.touch && Math.abs(e.clientY - p.y0) > Math.abs(e.clientX - p.x0)) return; // a vertical scroll
+      p.moved = true;
+      window.clearTimeout(p.timer);
+      const a = timeAt(p.x0, e.currentTarget);
+      const b = timeAt(e.clientX, e.currentTarget);
+      setLaneDrag({ lane, region: { startSec: Math.min(a, b), endSec: Math.max(a, b) } });
+    },
+    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
+      const p = press.current;
+      if (p?.moved) {
+        const a = timeAt(p.x0, e.currentTarget);
+        const b = timeAt(e.clientX, e.currentTarget);
+        onCommentDraft(lane, { startSec: Math.min(a, b), endSec: Math.max(a, b) });
+        swallowClick.current = true;
+      }
+      if (swallowClick.current) window.setTimeout(() => (swallowClick.current = false), 0); // the click that follows is not a seek
+      endPress();
+    },
+    onPointerCancel: endPress,
+  });
+  const renderLane = (key: string, lane: CommentTrackSlot | null, children?: ReactNode, className = 'h-14 md:h-28') => {
+    const shown = laneDrag ?? commentDraft;
+    const x = shown ? timeToX(shown.region.startSec, width, durationSec) : 0;
+    const w = shown ? timeToX(shown.region.endSec, width, durationSec) - x : 0;
+    return (
+      <TimelineLane
+        key={key}
+        {...laneGesture(lane)}
+        className={`${className} touch-pan-y select-none`}
+        overlay={
+          <>
+            {laneOverlay(lane, width)}
+            {shown && shown.lane === lane && <div aria-hidden className="absolute inset-y-0 border border-dashed border-fg bg-fg/10" style={{ left: x, width: Math.max(2, w) }} />}
+          </>
+        }
+      >
+        {children}
+      </TimelineLane>
+    );
+  };
+
   return (
-    <div className="flex min-h-0 flex-1 overflow-y-auto">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="w-44 shrink-0 border-r border-line md:w-80">
         <div className="h-12 border-b border-line" />
         <div className="flex h-8 items-center border-b border-line px-3 text-sm text-fg-muted">{t.global}</div>
@@ -166,7 +246,10 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
         {clickStrip}
         {countStrip}
       </div>
-      <div ref={setLanesEl} className="relative min-w-0 flex-1 cursor-pointer" onClick={(e) => seekAt(e.clientX, e.currentTarget)}>
+      <div ref={setLanesEl} className="relative min-w-0 flex-1 cursor-pointer" onClick={(e) => {
+          if (swallowClick.current) return;
+          seekAt(e.clientX, e.currentTarget);
+        }}>
         <div
           className="relative h-12 touch-none overflow-hidden border-b border-line"
           onClick={(e) => e.stopPropagation()}
@@ -221,15 +304,15 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
             </div>
           ))}
         </div>
-        <TimelineLane className="h-8" />
-        {tracks.map((tr) => (
-          <TimelineLane key={tr.slot}>
-            <Waveform peaks={tr.peaks} color={tr.color} audible={tr.audible} />
-          </TimelineLane>
-        ))}
-        <TimelineLane>
-          <ClickLane beats={beats} durationSec={durationSec} audible={clickAudible} />
-        </TimelineLane>
+        {renderLane('global', null, undefined, 'h-8')}
+        {tracks.map((tr) =>
+          renderLane(
+            tr.slot,
+            tr.slot,
+            <Waveform peaks={tr.peaks} color={tr.color} audible={tr.audible} />,
+          ),
+        )}
+        {renderLane('click', 'CLICK', <ClickLane beats={beats} durationSec={durationSec} audible={clickAudible} />)}
         <TimelineLane />
         {shown && (
           <div

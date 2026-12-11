@@ -6,9 +6,20 @@ import { useRouter } from 'next/navigation';
 import { createEngine, estimateDecodedBytes, gates, loadAudioBytes } from '@stemroom/engine';
 import type { ChannelId, ChannelParams, EngineState, LoadInput } from '@stemroom/engine';
 import { defaultMix, MixStateV1 } from '@stemroom/shared';
-import type { InstrumentRole, SignedUrls, SongManifest, TrackSlot } from '@stemroom/shared';
+import type { CommentTrackSlot, InstrumentRole, SignedUrls, SongManifest, Thread, TrackSlot } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
+import * as api from '../comments/api.ts';
+import CommentMarkers from '../comments/CommentMarkers.tsx';
+import CommentPanel from '../comments/CommentPanel.tsx';
+import type { PanelProps } from '../comments/CommentPanel.tsx';
+import type { Draft } from '../comments/Composer.tsx';
+import { filterThreads } from '../comments/logic.ts';
+import type { Filter } from '../comments/logic.ts';
+import type { Write } from '../comments/ThreadView.tsx';
+import type { BandMember } from '../comments/types.ts';
+import { useCollapsed } from '../comments/useCollapsed.ts';
+import { useThreads } from '../comments/useThreads.ts';
 import ChannelStrip, { Fader } from './ChannelStrip.tsx';
 import { saveBlob } from './download.ts';
 import { downloadName, formatPosition } from './format.ts';
@@ -24,6 +35,12 @@ import Transport, { btn, CountBars } from './Transport.tsx';
 const t = en.player;
 const URL_REFRESH_MS = 10 * 60 * 1000; // API-3
 const SAVE_DEBOUNCE_MS = 1000; // MIX-6
+
+const subscribeWide = (cb: () => void) => {
+  const m = window.matchMedia('(min-width: 768px)');
+  m.addEventListener('change', cb);
+  return () => m.removeEventListener('change', cb);
+};
 
 const isTouch = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 const subscribeOnline = (cb: () => void) => {
@@ -42,7 +59,21 @@ const auxPatch = (p: Partial<ChannelParams>) => ({
   ...(p.mute !== undefined && { mute: p.mute }),
 });
 
-export default function SongPlayer({ manifest, memberRoles, memberShortName }: { manifest: SongManifest; memberRoles: InstrumentRole[]; memberShortName: string }) {
+export default function SongPlayer({
+  manifest,
+  memberRoles,
+  memberShortName,
+  members,
+  memberId,
+  isAdmin,
+}: {
+  manifest: SongManifest;
+  memberRoles: InstrumentRole[];
+  memberShortName: string;
+  members: BandMember[]; // all members, inactive too (AUTH-6)
+  memberId: string;
+  isAdmin: boolean;
+}) {
   const router = useRouter();
   const slug = manifest.slug;
   const [engine] = useState(() => createEngine({ maxParallelDecodes: isTouch() ? 2 : 4 })); // NFR-3
@@ -66,6 +97,18 @@ export default function SongPlayer({ manifest, memberRoles, memberShortName }: {
   const [mixerOpen, setMixerOpen] = useState(false); // phone: all strips
   const [mixOpen, setMixOpen] = useState(false); // DL-2
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const desktop = useSyncExternalStore(subscribeWide, () => window.matchMedia('(min-width: 768px)').matches, () => true);
+
+  // ---- comments (CM-*) ----
+  const { threads, mutate } = useThreads(slug);
+  const [filter, setFilter] = useState<Filter>('open'); // CM-7: resolved threads are hidden by default
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [commentsOpen, setCommentsOpen] = useState(false); // phone sheet
+  const [collapsed, setCollapsed] = useCollapsed();
+  const membersById = useMemo(() => Object.fromEntries(members.map((m) => [m.id, m])), [members]);
+  const visibleThreads = useMemo(() => filterThreads(threads, filter, memberId), [threads, filter, memberId]);
+  const openCount = useMemo(() => threads.filter((th) => !th.resolvedAt).length, [threads]);
 
   const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string> });
   const loadAudio = useRef<() => Promise<void>>(async () => {});
@@ -186,6 +229,67 @@ export default function SongPlayer({ manifest, memberRoles, memberShortName }: {
   const toggleLoop = useCallback(() => {
     if (loopRef.current) setLoop(loopRef.current, !loopOnRef.current);
   }, [setLoop]);
+
+  // ---- comments: panel, selection, writes ----
+  const openPanel = () => (desktop ? setCollapsed(false) : setCommentsOpen(true));
+  const selectThread = (th: Thread | null) => {
+    setSelectedId(th?.id ?? null);
+    if (!th) return;
+    engine.seek(th.startSec); // CM-8
+    openPanel();
+  };
+  const write: Write = async (fn) => {
+    try {
+      const res = await mutate(fn);
+      if (res.status === 403) router.push('/who'); // AUTH-2
+      if (!res.ok) return { error: en.comments.writeFailed };
+      return { error: null, data: res.status === 204 ? undefined : await res.json() };
+    } catch {
+      return { error: en.comments.writeFailed };
+    }
+  };
+  // CM-3: default range = the loop when it is on, else a point at the playhead
+  const newDraft = () => {
+    const l = loopRef.current;
+    const pos = Math.min(manifest.durationSec, Math.max(0, engine.getPosition()));
+    setDraft({ lane: null, region: loopOnRef.current && l ? { ...l } : { startSec: pos, endSec: pos } });
+    openPanel();
+  };
+  const postThread = async (body: string) => {
+    if (!draft) return null;
+    const r = await write(() => api.postThread(slug, { trackSlot: draft.lane, startSec: draft.region.startSec, endSec: draft.region.endSec, body }));
+    if (r.error) return r.error;
+    const th = r.data as Thread;
+    setDraft(null);
+    if (filterThreads([th], filter, memberId).length === 0) setFilter('all');
+    setSelectedId(th.id);
+    return null;
+  };
+  const panelProps: Omit<PanelProps, 'variant'> = {
+    threads: visibleThreads,
+    openCount,
+    filter,
+    onFilter: setFilter,
+    members: membersById,
+    memberId,
+    isAdmin,
+    timeline,
+    durationSec: manifest.durationSec,
+    tracks: manifest.tracks.map((x): { slot: CommentTrackSlot; name: string } => ({ slot: x.slot, name: x.displayName })),
+    selectedId,
+    onSelect: selectThread,
+    draft,
+    onNew: newDraft,
+    onDraftLane: (lane) => setDraft((d) => d && { ...d, lane }),
+    onCancelDraft: () => setDraft(null),
+    onPost: postThread,
+    write,
+    onLoop: (r) => {
+      if (r.startSec < manifest.durationSec) setLoop({ startSec: r.startSec, endSec: Math.min(r.endSec, manifest.durationSec) }, true); // LP-4
+    },
+    collapsed,
+    onCollapsed: setCollapsed,
+  };
 
   // DL-1, ST-6: the bytes come from Cache Storage when they are there
   const downloadTrack = useCallback(
@@ -450,6 +554,8 @@ export default function SongPlayer({ manifest, memberRoles, memberShortName }: {
         onToggleSnap={() => setSnap((v) => !v)}
         onLoopBars={(r) => setLoop(r)}
         onOpenMixer={() => setMixerOpen(true)}
+        openComments={openCount}
+        onOpenComments={() => setCommentsOpen(true)}
         clickOn={!mix.click.mute}
         countOn={mix.count.enabled}
         countBars={mix.count.bars}
@@ -494,6 +600,7 @@ export default function SongPlayer({ manifest, memberRoles, memberShortName }: {
         {saveFailed && <p role="status" className="mt-2 text-sm text-amber-300">{t.mixNotSaved}</p>}
         {downloadFailed && <p role="alert" className="mt-2 text-sm text-red-400">{t.downloadFailed}</p>}
       </div>
+      <div className="flex min-h-0 flex-1">
       <Timeline
         timeline={timeline}
         durationSec={manifest.durationSec}
@@ -517,7 +624,30 @@ export default function SongPlayer({ manifest, memberRoles, memberShortName }: {
         loopOn={loopOn}
         snap={snap}
         onLoop={setLoop}
+        laneOverlay={(lane, width) => (
+          <CommentMarkers
+            threads={visibleThreads.filter((th) => th.trackSlot === lane)}
+            width={width}
+            durationSec={manifest.durationSec}
+            timeline={timeline}
+            members={membersById}
+            selectedId={selectedId}
+            onSelect={selectThread}
+          />
+        )}
+        commentDraft={draft}
+        onCommentDraft={(lane, region) => {
+          setDraft({ lane, region });
+          openPanel();
+        }}
       />
+      {desktop && <CommentPanel variant="side" {...panelProps} />}
+      </div>
+      {!desktop && (
+        <Sheet open={commentsOpen} onClose={() => setCommentsOpen(false)} label={en.comments.title} variant="full">
+          <CommentPanel variant="sheet" {...panelProps} />
+        </Sheet>
+      )}
       <Sheet open={sheet !== null} onClose={() => setSheet(null)} label={sheetName} variant="bottom">
         {sheet && stripOf(sheet, 'sheet')}
       </Sheet>

@@ -46,6 +46,8 @@ export type TransportProps = {
   onMaster: (db: number) => void;
   onResetMix: () => void;
   onOpenMixer: () => void;
+  openComments: number; // phone: the Comments button with the open-thread count (plan section 10)
+  onOpenComments: () => void;
   // written by SongPlayer's requestAnimationFrame loop (EN-5, NFR-12)
   timeRef: RefObject<HTMLSpanElement | null>;
   barRef: RefObject<HTMLSpanElement | null>;
@@ -91,7 +93,10 @@ export default function Transport({ timeRef, barRef, tempoRef, ...p }: Transport
       <button type="button" className={`${btn} ml-auto hidden md:block`} onClick={p.onResetMix}>
         {t.resetMix}
       </button>
-      <button type="button" className={`${btn} ml-auto md:hidden`} onClick={p.onOpenMixer}>
+      <button type="button" className={`${btn} ml-auto md:hidden`} onClick={p.onOpenComments}>
+        {en.comments.phoneButton(p.openComments)}
+      </button>
+      <button type="button" className={`${btn} md:hidden`} onClick={p.onOpenMixer}>
         {t.mixer}
       </button>
     </div>
