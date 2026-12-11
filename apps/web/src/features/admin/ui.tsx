@@ -1,11 +1,13 @@
 import { en } from '@/i18n/en';
 
-export const btn =
-  'inline-flex h-11 min-w-11 items-center justify-center rounded-md border border-line-strong px-3 text-sm font-medium disabled:opacity-40';
-export const primary = 'h-11 min-w-11 rounded-md bg-fg px-4 text-sm font-medium text-bg disabled:opacity-40';
-export const field = 'h-11 rounded-md border border-line-strong bg-surface px-3 text-base text-fg';
-export const checkLabel = 'inline-flex h-11 min-w-11 items-center gap-1.5 pr-2 text-sm capitalize';
-export const errorText = 'text-sm text-red-400';
+// Thin aliases of the shared utilities in globals.css.
+export const btn = 'btn';
+export const ghost = 'btn-ghost';
+export const primary = 'btn-primary';
+export const field = 'field';
+export const checkLabel = 'inline-flex min-h-8 items-center gap-1.5 pr-2 text-[13px] capitalize pointer-coarse:min-h-11';
+export const errorText = 'text-[13px] text-danger';
+export const colorInput = 'h-8 w-12 rounded-md border border-line-strong bg-bg p-1 pointer-coarse:h-11 pointer-coarse:w-14';
 
 export type Note = { saved?: boolean; error?: string };
 
@@ -18,7 +20,7 @@ export function NoteView({ note }: { note: Note }) {
     );
   }
   return (
-    <span role="status" className="text-sm text-fg-muted">
+    <span role="status" className="text-[13px] text-fg-muted">
       {note.saved ? en.admin.saved : ''}
     </span>
   );

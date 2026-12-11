@@ -16,12 +16,12 @@ const DEBOUNCE_MS = 300;
 function Table({ title, heads, rows }: { title: string; heads: string[]; rows: string[][] }) {
   return (
     <div className="overflow-x-auto">
-      <table className="text-left text-sm">
-        <caption className="pb-1 text-left font-medium">{title}</caption>
-        <thead className="text-fg-muted">
+      <table className="text-left text-[13px]">
+        <caption className="pb-1 text-left text-[13px] font-medium">{title}</caption>
+        <thead>
           <tr>
             {heads.map((h) => (
-              <th key={h} className="px-2 py-1 font-medium">
+              <th key={h} className="label px-2 py-1 text-left">
                 {h}
               </th>
             ))}
@@ -38,7 +38,7 @@ function Table({ title, heads, rows }: { title: string; heads: string[]; rows: s
           {rows.map((r, i) => (
             <tr key={i} className="border-t border-line">
               {r.map((c, j) => (
-                <td key={j} className="px-2 py-1">
+                <td key={j} className="px-2 py-1 font-mono text-[12px] tabular-nums">
                   {c}
                 </td>
               ))}
@@ -153,8 +153,8 @@ export default function TempoPanel({
   }
 
   return (
-    <section aria-labelledby="tempo-h" className="flex flex-col gap-4">
-      <h2 id="tempo-h" className="text-lg font-semibold">
+    <section aria-labelledby="tempo-h" className="panel flex flex-col gap-4 p-4">
+      <h2 id="tempo-h" className="text-[15px] font-semibold">
         {t.title}
       </h2>
       <div className="flex flex-wrap items-start gap-6">
@@ -163,7 +163,7 @@ export default function TempoPanel({
         <Table title={t.markers} heads={[t.position, t.markerName]} rows={markers} />
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm text-fg-muted">
+        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
           {t.offsetLabel}
           <input
             type="number"
@@ -184,12 +184,12 @@ export default function TempoPanel({
         >
           {test === 'idle' ? t.testClick : test === 'loading' ? t.loading : t.stop}
         </button>
-        <button type="button" className={primary} disabled={!valid || msNumber === savedMs || busy} onClick={save}>
+        <button type="button" className={valid && msNumber !== savedMs ? primary : btn} disabled={!valid || msNumber === savedMs || busy} onClick={save}>
           {en.admin.save}
         </button>
         <NoteView note={note} />
       </div>
-      {!firstTrack && <p className="text-fg-muted">{t.noTracks}</p>}
+      {!firstTrack && <p className="text-[13px] text-fg-muted">{t.noTracks}</p>}
       {testError && (
         <p role="alert" className={errorText}>
           {t.testFailed}

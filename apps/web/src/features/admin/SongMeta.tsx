@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react';
 import { SongPatch } from '@stemroom/shared';
 import { en } from '@/i18n/en';
 import { zodMessage } from './logic.ts';
-import { field, type Note, NoteView, primary } from './ui.tsx';
+import { btn, field, type Note, NoteView, primary } from './ui.tsx';
 import { useWrite } from './useWrite.ts';
 
 const t = en.admin.song;
@@ -46,31 +46,31 @@ export default function SongMeta({ id, meta }: { id: string; meta: Meta }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex max-w-xl flex-col gap-3">
-      <h2 className="text-lg font-semibold">{t.metadata}</h2>
-      <label className="flex flex-col gap-1 text-sm text-fg-muted">
+    <form onSubmit={submit} className="panel flex flex-col gap-3 p-4">
+      <h2 className="text-[15px] font-semibold">{t.metadata}</h2>
+      <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
         {t.title}
-        <input required value={title} onChange={edit(setTitle)} className={field} />
+        <input required value={title} onChange={edit(setTitle)} className={`${field} max-w-xl`} />
       </label>
-      <label className="flex flex-col gap-1 text-sm text-fg-muted">
+      <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
         {t.artist}
-        <input value={artist} onChange={edit(setArtist)} className={field} />
+        <input value={artist} onChange={edit(setArtist)} className={`${field} max-w-xl`} />
       </label>
-      <label className="flex flex-col gap-1 text-sm text-fg-muted">
+      <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
         {t.key}
         <input value={key} onChange={edit(setKey)} className={`${field} w-32`} />
       </label>
-      <label className="flex flex-col gap-1 text-sm text-fg-muted">
+      <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
         {t.notes}
         <textarea
           rows={4}
           value={notes}
           onChange={edit(setNotes)}
-          className="rounded-md border border-line-strong bg-surface p-3 text-base text-fg"
+          className={`${field} h-auto max-w-xl py-2 leading-snug`}
         />
       </label>
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={!dirty || busy} className={primary}>
+        <button type="submit" disabled={!dirty || busy} className={dirty ? primary : btn}>
           {en.admin.save}
         </button>
         <NoteView note={note} />

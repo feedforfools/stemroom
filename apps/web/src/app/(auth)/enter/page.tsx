@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
+import Icon from '@/features/ui/Icon';
 import { en } from '@/i18n/en';
 
 export default function EnterPage() {
@@ -30,31 +31,24 @@ export default function EnterPage() {
   }
 
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 p-6">
+      <div className="flex items-center gap-3">
+        <Icon name="logo" size={36} className="text-accent" />
+        <span className="text-[22px] font-semibold tracking-tight">{en.appName}</span>
+      </div>
       {/* method="post": without JS the browser must never put the password in the URL */}
-      <form method="post" onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="text-2xl font-semibold">{en.enter.title}</h1>
-        <label className="flex flex-col gap-1 text-sm text-fg-muted">
+      <form method="post" onSubmit={submit} className="panel flex w-full max-w-sm flex-col gap-4 p-6">
+        <h1 className="text-[15px] font-semibold">{en.enter.title}</h1>
+        <label className="flex flex-col gap-1.5 text-[13px] text-fg-muted">
           {en.enter.passwordLabel}
-          <input
-            name="password"
-            type="password"
-            required
-            autoFocus
-            autoComplete="current-password"
-            className="h-11 rounded-md border border-line-strong bg-surface px-3 text-base text-fg"
-          />
+          <input name="password" type="password" required autoFocus autoComplete="current-password" className="field w-full" />
         </label>
         {error && (
-          <p role="alert" className="text-sm text-red-400">
+          <p role="alert" className="text-[13px] text-danger">
             {error}
           </p>
         )}
-        <button
-          type="submit"
-          disabled={busy}
-          className="h-11 rounded-md bg-fg font-medium text-bg disabled:opacity-50"
-        >
+        <button type="submit" disabled={busy} className="btn-primary w-full">
           {en.enter.submit}
         </button>
       </form>

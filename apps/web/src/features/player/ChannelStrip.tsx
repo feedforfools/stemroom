@@ -2,78 +2,16 @@
 
 import type { ChannelId, ChannelParams } from '@stemroom/engine';
 import { en } from '@/i18n/en';
-import { formatDb, formatPan } from './format.ts';
-import { useResetGesture } from './useResetGesture.ts';
+import Icon from '../ui/Icon.tsx';
+import { HFader, Knob, Meter, VFader } from './Controls.tsx';
+import { formatDb } from './format.ts';
 
 const t = en.player;
-const toggle =
-  'h-11 w-11 shrink-0 rounded-md border border-line-strong text-sm font-semibold aria-pressed:border-transparent aria-pressed:bg-fg aria-pressed:text-bg';
-
-// Volume fader, -60..+6 dB. With `allowInfinity` the bottom stop (-60.5) means -infinity (null).
-export function Fader({
-  label,
-  db,
-  allowInfinity,
-  defaultDb,
-  color,
-  onChange,
-}: {
-  label: string;
-  db: number | null;
-  allowInfinity: boolean;
-  defaultDb: number;
-  color?: string;
-  onChange: (db: number | null) => void;
-}) {
-  const floor = allowInfinity ? -60.5 : -60;
-  const reset = useResetGesture(() => onChange(defaultDb));
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <input
-        type="range"
-        min={floor}
-        max={6}
-        step={0.5}
-        value={db ?? floor}
-        aria-label={label}
-        aria-valuetext={`${formatDb(db)} dB`}
-        className="h-11 min-w-0 flex-1"
-        style={{ accentColor: color }}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          onChange(allowInfinity && v <= floor ? null : v);
-        }}
-        {...reset}
-      />
-      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-fg-muted">{formatDb(db)}</span>
-    </div>
-  );
-}
-
-function Pan({ label, pan, defaultPan, color, onChange }: { label: string; pan: number; defaultPan: number; color: string; onChange: (pan: number) => void }) {
-  const reset = useResetGesture(() => onChange(defaultPan));
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      <input
-        type="range"
-        min={-1}
-        max={1}
-        step={0.01}
-        value={pan}
-        aria-label={label}
-        aria-valuetext={formatPan(pan)}
-        className="h-11 min-w-0 flex-1"
-        style={{ accentColor: color }}
-        onChange={(e) => onChange(Number(e.target.value))}
-        {...reset}
-      />
-      <span className="w-8 shrink-0 text-xs tabular-nums text-fg-muted">{formatPan(pan)}</span>
-    </div>
-  );
-}
+const small = 'btn h-6 w-6 px-0 text-[11px] font-bold pointer-coarse:h-11 pointer-coarse:w-11';
 
 export type ChannelStripProps = {
   id: ChannelId;
+  index: number | null; // track number in the header; null for Click / Count
   name: string;
   color: string;
   gainDb: number | null;
@@ -86,52 +24,92 @@ export type ChannelStripProps = {
   defaultPan: number;
   loadPct: number | null; // null = not loading
   setMeter: (id: ChannelId, el: HTMLDivElement) => () => void; // returns the cleanup
-  variant: 'row' | 'sheet'; // row: in the timeline (compact on phones); sheet: complete, for the phone sheets
+  variant: 'header' | 'strip'; // header: arrange track header (compact on phones); strip: vertical mixer strip
   onOpen?: () => void; // phones: tap on the name opens the strip in a sheet
   onDownload?: () => void; // DL-1, audio tracks only
   onChange: (p: Partial<ChannelParams>) => void;
 };
 
+function MuteSolo(p: ChannelStripProps) {
+  return (
+    <>
+      <button type="button" className={`${small} on-mute`} aria-pressed={p.mute} aria-label={t.muteLabel(p.name)} title={t.muteLabel(p.name)} onClick={() => p.onChange({ mute: !p.mute })}>
+        {t.mute}
+      </button>
+      {p.hasSolo ? (
+        <button type="button" className={`${small} on-solo`} aria-pressed={p.solo} aria-label={t.soloLabel(p.name)} title={t.soloLabel(p.name)} onClick={() => p.onChange({ solo: !p.solo })}>
+          {t.solo}
+        </button>
+      ) : (
+        <span className="w-6 shrink-0 pointer-coarse:w-11" />
+      )}
+    </>
+  );
+}
+
 // MIX-1, MIX-9, MIX-10
 export default function ChannelStrip(p: ChannelStripProps) {
-  const sheet = p.variant === 'sheet';
-  const name = <span className={`min-w-0 truncate text-sm font-medium ${sheet ? 'w-[calc(100%-1.25rem)]' : 'hidden flex-1 md:block'}`}>{p.name}</span>;
+  const download = p.onDownload && (
+    <button type="button" className="btn-ghost h-6 w-6 px-0 pointer-coarse:h-11 pointer-coarse:w-11" aria-label={t.downloadLabel(p.name)} title={t.downloadLabel(p.name)} onClick={p.onDownload}>
+      <Icon name="download" size={14} />
+    </button>
+  );
+
+  if (p.variant === 'strip') {
+    return (
+      <div className="flex h-full w-[92px] shrink-0 flex-col items-center gap-2 border-r border-line bg-surface pb-2">
+        <div className="h-1 w-full" style={{ background: p.color }} />
+        <div className="w-full truncate px-1.5 text-center text-xs font-medium" title={p.name}>
+          {p.name}
+        </div>
+        <Knob label={t.panLabel(p.name)} pan={p.pan} defaultPan={p.defaultPan} color={p.color} size={30} onChange={(pan) => p.onChange({ pan })} />
+        <div className="flex gap-1">
+          <MuteSolo {...p} />
+        </div>
+        <div className="flex min-h-24 flex-1 gap-1">
+          <VFader label={t.volumeLabel(p.name)} db={p.gainDb} allowInfinity={p.allowInfinity} defaultDb={p.defaultGainDb} onChange={(gainDb) => p.onChange({ gainDb })} />
+          <Meter id={p.id} setMeter={p.setMeter} className="my-2.5 w-1.5" />
+        </div>
+        <div className="lcd w-16 py-0.5 text-center text-[11px]">{formatDb(p.gainDb)}</div>
+        <div className="h-6 pointer-coarse:h-11">{download}</div>
+      </div>
+    );
+  }
+
   return (
-    <div className={sheet ? 'flex flex-col gap-1 border-b border-line p-2' : 'flex h-14 flex-col justify-center border-b border-line px-1 md:h-28 md:px-2'}>
-      <div className={`flex min-h-11 items-center gap-1 md:gap-2 ${sheet ? 'flex-wrap' : ''}`}>
-        <span aria-hidden className={`h-3 w-3 shrink-0 rounded-full ${sheet ? '' : 'hidden md:block'}`} style={{ background: p.color }} />
-        {!sheet && (
-          <button type="button" className="min-w-0 flex-1 truncate text-left text-sm font-medium md:hidden" onClick={p.onOpen}>
+    <div className="group relative flex h-[72px] border-b border-line bg-surface">
+      <div aria-hidden className="w-1 shrink-0" style={{ background: p.color }} />
+      <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 pr-1 pl-2">
+        <div className="flex items-center gap-1">
+          <span className="hidden w-4 shrink-0 font-mono text-[10px] text-fg-subtle md:block">{p.index ?? ''}</span>
+          <button type="button" className="min-h-6 min-w-0 flex-1 truncate text-left text-[12px] font-medium md:hidden" onClick={p.onOpen}>
             {p.name}
           </button>
-        )}
-        {name}
-        <button type="button" className={toggle} aria-pressed={p.mute} aria-label={t.muteLabel(p.name)} onClick={() => p.onChange({ mute: !p.mute })}>
-          {t.mute}
-        </button>
-        {p.hasSolo && (
-          <button type="button" className={toggle} aria-pressed={p.solo} aria-label={t.soloLabel(p.name)} onClick={() => p.onChange({ solo: !p.solo })}>
-            {t.solo}
-          </button>
-        )}
-        {p.onDownload && (
-          <button type="button" className={`${toggle} ${sheet ? '' : 'hidden md:block'}`} aria-label={t.downloadLabel(p.name)} onClick={p.onDownload}>
-            {t.download}
-          </button>
-        )}
+          <span className="hidden min-w-0 flex-1 truncate text-[13px] font-medium md:block" title={p.name}>
+            {p.name}
+          </span>
+          <span className="hidden opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 md:block">{download}</span>
+          <span className="hidden gap-1 md:flex">
+            <MuteSolo {...p} />
+          </span>
+        </div>
+        {/* phones: M and S under the name, 44 px targets */}
+        <div className="flex gap-1 md:hidden">
+          <MuteSolo {...p} />
+        </div>
+        <div className="hidden items-center gap-1.5 md:flex">
+          <span className="w-4 shrink-0" />
+          <HFader label={t.volumeLabel(p.name)} db={p.gainDb} allowInfinity={p.allowInfinity} defaultDb={p.defaultGainDb} color={p.color} onChange={(gainDb) => p.onChange({ gainDb })} />
+          <span className="w-8 shrink-0 text-right font-mono text-[10px] text-fg-muted tabular-nums">{formatDb(p.gainDb)}</span>
+          <Knob label={t.panLabel(p.name)} pan={p.pan} defaultPan={p.defaultPan} color={p.color} size={24} onChange={(pan) => p.onChange({ pan })} />
+        </div>
       </div>
-      <div className={sheet ? 'flex flex-col' : 'hidden h-11 items-center gap-2 md:flex'}>
-        <Fader label={t.volumeLabel(p.name)} db={p.gainDb} allowInfinity={p.allowInfinity} defaultDb={p.defaultGainDb} color={p.color} onChange={(gainDb) => p.onChange({ gainDb })} />
-        <Pan label={t.panLabel(p.name)} pan={p.pan} defaultPan={p.defaultPan} color={p.color} onChange={(pan) => p.onChange({ pan })} />
-      </div>
-      <div className={`relative h-1.5 overflow-hidden rounded-full bg-surface-2 ${sheet ? '' : 'hidden md:block'}`}>
-        <div ref={(el) => (el ? p.setMeter(p.id, el) : undefined)} aria-hidden className="h-full origin-left scale-x-0 bg-emerald-400" />
-        {p.loadPct !== null && (
-          <div role="progressbar" aria-label={t.trackLoading(p.name)} aria-valuenow={p.loadPct} aria-valuemin={0} aria-valuemax={100} className="absolute inset-0 bg-surface-2">
-            <div className="h-full bg-sky-400" style={{ width: `${p.loadPct}%` }} />
-          </div>
-        )}
-      </div>
+      <Meter id={p.id} setMeter={p.setMeter} className="my-2 mr-1.5 hidden w-1 md:block" />
+      {p.loadPct !== null && (
+        <div role="progressbar" aria-label={t.trackLoading(p.name)} aria-valuenow={p.loadPct} aria-valuemin={0} aria-valuemax={100} className="absolute inset-x-1 bottom-0 h-0.5 bg-surface-3">
+          <div className="h-full bg-accent transition-[width]" style={{ width: `${p.loadPct}%` }} />
+        </div>
+      )}
     </div>
   );
 }

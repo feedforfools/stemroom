@@ -32,7 +32,7 @@ export default function CommentMarkers({
     const x = timeToX(th.startSec, width, durationSec);
     const w = timeToX(th.endSec, width, durationSec) - x;
     const range = th.endSec > th.startSec;
-    const ring = th.id === selectedId ? 'ring-2 ring-fg' : '';
+    const ring = th.id === selectedId ? 'ring-2 ring-accent' : range ? '' : 'ring-2 ring-bg';
     return (
       <button
         key={th.id}
@@ -49,7 +49,7 @@ export default function CommentMarkers({
       >
         <span
           aria-hidden
-          className={`block ${range ? 'h-1.5 rounded-full' : 'h-3 w-3 rounded-full'} ${ring} ${th.resolvedAt ? 'opacity-50' : ''}`}
+          className={`block rounded-full shadow-[0_1px_2px_rgb(0_0_0/0.4)] ${range ? 'h-1.5' : 'h-3.5 w-3.5'} ${ring} ${th.resolvedAt ? 'opacity-45' : range ? 'opacity-85' : ''}`}
           style={{ background: author?.color ?? 'var(--fg-muted)', ...(range && { width: Math.max(3, w) }) }}
         />
       </button>

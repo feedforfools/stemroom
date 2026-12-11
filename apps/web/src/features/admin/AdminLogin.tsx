@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { en } from '@/i18n/en';
-import { errorText, field, primary } from './ui.tsx';
+import { errorText } from './ui.tsx';
 
 const t = en.admin;
 
@@ -34,18 +34,18 @@ export default function AdminLogin() {
 
   return (
     // method="post": without JS the browser must never put the password in the URL
-    <form method="post" onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
-      <h1 className="text-2xl font-semibold">{t.menu}</h1>
-      <label className="flex flex-col gap-1 text-sm text-fg-muted">
+    <form method="post" onSubmit={submit} className="panel flex w-full max-w-sm flex-col gap-4 p-6">
+      <h1 className="text-[15px] font-semibold">{t.menu}</h1>
+      <label className="flex flex-col gap-1.5 text-[13px] text-fg-muted">
         {t.passwordLabel}
-        <input name="password" type="password" required autoFocus autoComplete="current-password" className={field} />
+        <input name="password" type="password" required autoFocus autoComplete="current-password" className="field w-full" />
       </label>
       {error && (
         <p role="alert" className={errorText}>
           {error}
         </p>
       )}
-      <button type="submit" disabled={busy} className={primary}>
+      <button type="submit" disabled={busy} className="btn-primary w-full">
         {t.logIn}
       </button>
     </form>

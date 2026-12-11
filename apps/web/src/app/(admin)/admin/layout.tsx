@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import ThemeToggle from '@/features/theme/ThemeToggle';
-import { btn } from '@/features/admin/ui';
+import Icon from '@/features/ui/Icon';
+import { ghost } from '@/features/admin/ui';
 import { en } from '@/i18n/en';
 import { isAdmin } from '@/server/admin';
 
@@ -11,22 +12,23 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const admin = await isAdmin();
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <Link href="/admin" className="font-semibold">
+      <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-surface px-3">
+        <Link href="/admin" className="flex items-center gap-2 text-[13px] font-semibold tracking-tight">
+          <Icon name="logo" size={18} className="text-accent" />
           {t.title}
         </Link>
-        <nav className="flex flex-wrap items-center gap-2 text-sm">
+        <nav className="flex flex-wrap items-center gap-1">
           {admin && (
             <>
-              <Link href="/admin/members" className={btn}>
+              <Link href="/admin/members" className={ghost}>
                 {t.members}
               </Link>
-              <Link href="/admin/songs" className={btn}>
+              <Link href="/admin/songs" className={ghost}>
                 {t.songs}
               </Link>
             </>
           )}
-          <Link href="/" className={btn}>
+          <Link href="/" className={ghost}>
             {t.backToBand}
           </Link>
           <ThemeToggle />

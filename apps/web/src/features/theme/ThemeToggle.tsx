@@ -2,6 +2,7 @@
 
 import { useLayoutEffect } from 'react';
 import { en } from '@/i18n/en';
+import Icon from '../ui/Icon.tsx';
 import { THEME_KEY } from './script.ts';
 import { applyTheme, setTheme, useTheme } from './theme.ts';
 
@@ -19,10 +20,11 @@ export default function ThemeToggle() {
     <button
       type="button"
       aria-label={theme === 'light' ? en.header.toDark : en.header.toLight}
-      className="h-11 rounded-md border border-line-strong px-3"
+      title={theme === 'light' ? en.header.toDark : en.header.toLight}
+      className="btn-ghost w-8 px-0 pointer-coarse:w-11"
       onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
     >
-      {en.header.theme}
+      <Icon name={theme === 'light' ? 'moon' : 'sun'} />
     </button>
   );
 }

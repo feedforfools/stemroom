@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { en } from '@/i18n/en';
 import { zodMessage } from './logic.ts';
-import { btn, checkLabel, errorText, field, type Note, NoteView, primary } from './ui.tsx';
+import { btn, checkLabel, colorInput, errorText, field, type Note, NoteView, primary } from './ui.tsx';
 import { useWrite } from './useWrite.ts';
 
 const t = en.admin.membersPage;
@@ -20,6 +20,7 @@ function RoleBoxes({ roles, label, onChange }: { roles: InstrumentRole[]; label:
         <label key={r} className={checkLabel}>
           <input
             type="checkbox"
+            className="accent-[var(--accent)]"
             checked={roles.includes(r)}
             onChange={(e) => onChange(canonical(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r)))}
           />
@@ -68,7 +69,7 @@ function MemberRow({ member }: { member: Member }) {
     <tr className={`border-t border-line ${saved.isActive ? '' : 'opacity-60'}`}>
       <td className="p-2">
         <input aria-label={t.nameLabel(who)} value={draft.name} onChange={(e) => edit({ name: e.target.value })} className={`${field} w-40`} />
-        {!saved.isActive && <span className="ml-2 text-xs text-fg-muted">{t.inactive}</span>}
+        {!saved.isActive && <span className="ml-2 text-[11px] text-fg-muted">{t.inactive}</span>}
       </td>
       <td className="p-2">
         <input
@@ -85,7 +86,7 @@ function MemberRow({ member }: { member: Member }) {
           aria-label={t.colorLabel(who)}
           value={draft.color}
           onChange={(e) => edit({ color: e.target.value })}
-          className="h-11 w-14 rounded-md border border-line-strong bg-surface p-1"
+          className={colorInput}
         />
       </td>
       <td className="p-2">
@@ -95,6 +96,7 @@ function MemberRow({ member }: { member: Member }) {
         <label className={checkLabel}>
           <input
             type="checkbox"
+            className="accent-[var(--accent)]"
             aria-label={t.activeLabel(who)}
             checked={draft.isActive}
             onChange={(e) => edit({ isActive: e.target.checked })}
@@ -104,7 +106,7 @@ function MemberRow({ member }: { member: Member }) {
       </td>
       <td className="p-2">
         <div className="flex items-center gap-2">
-          <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={primary}>
+          <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={dirty ? primary : btn}>
             {en.admin.save}
           </button>
           <NoteView note={note} />
@@ -140,24 +142,24 @@ function AddMember() {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold">{t.addTitle}</h2>
+    <form onSubmit={submit} className="panel flex flex-col gap-3 p-4">
+      <h2 className="text-[15px] font-semibold">{t.addTitle}</h2>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm text-fg-muted">
+        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
           {t.name}
           <input value={name} onChange={(e) => setName(e.target.value)} className={`${field} w-40`} />
         </label>
-        <label className="flex flex-col gap-1 text-sm text-fg-muted">
+        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
           {t.shortName}
           <input value={shortName} maxLength={12} onChange={(e) => setShortName(e.target.value)} className={`${field} w-28`} />
         </label>
-        <label className="flex flex-col gap-1 text-sm text-fg-muted">
+        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
           {t.color}
           <input
             type="color"
             value={color}
             onChange={(e) => setColor(e.target.value)}
-            className="h-11 w-14 rounded-md border border-line-strong bg-surface p-1"
+            className={colorInput}
           />
         </label>
         <RoleBoxes roles={roles} label={t.roles} onChange={setRoles} />
@@ -176,17 +178,17 @@ function AddMember() {
 
 export default function MembersTable({ members }: { members: Member[] }) {
   return (
-    <div className="flex flex-col gap-8">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="text-fg-muted">
+    <div className="flex flex-col gap-4">
+      <div className="panel overflow-x-auto p-4">
+        <table className="w-full text-left text-[13px]">
+          <thead>
             <tr>
-              <th className="p-2 font-medium">{t.name}</th>
-              <th className="p-2 font-medium">{t.shortName}</th>
-              <th className="p-2 font-medium">{t.color}</th>
-              <th className="p-2 font-medium">{t.roles}</th>
-              <th className="p-2 font-medium">{t.active}</th>
-              <th className="p-2">
+              <th className="label px-2 py-2 text-left">{t.name}</th>
+              <th className="label px-2 py-2 text-left">{t.shortName}</th>
+              <th className="label px-2 py-2 text-left">{t.color}</th>
+              <th className="label px-2 py-2 text-left">{t.roles}</th>
+              <th className="label px-2 py-2 text-left">{t.active}</th>
+              <th className="px-2 py-2">
                 <span className="sr-only">{en.admin.save}</span>
               </th>
             </tr>

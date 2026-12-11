@@ -32,8 +32,10 @@ export function setTheme(theme: Theme) {
 export const cssColor = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // Neutral colors for canvas drawing; a new value (and so a redraw) arrives when the theme changes.
-const colorsKey = () => `${cssColor('--color-fg')}|${cssColor('--color-fg-muted')}`;
-export function useThemeColors(): { fg: string; fgMuted: string } {
-  const [fg = '', fgMuted = ''] = useSyncExternalStore(subscribe, colorsKey, () => '|').split('|');
-  return { fg, fgMuted };
+const TOKENS = ['fg', 'fg-muted', 'fg-subtle', 'line', 'line-strong', 'surface', 'bg'] as const;
+const colorsKey = () => TOKENS.map((n) => cssColor(`--color-${n}`)).join('|');
+export type ThemeColors = { fg: string; fgMuted: string; fgSubtle: string; line: string; lineStrong: string; surface: string; bg: string };
+export function useThemeColors(): ThemeColors {
+  const [fg = '', fgMuted = '', fgSubtle = '', line = '', lineStrong = '', surface = '', bg = ''] = useSyncExternalStore(subscribe, colorsKey, () => '||||||').split('|');
+  return { fg, fgMuted, fgSubtle, line, lineStrong, surface, bg };
 }

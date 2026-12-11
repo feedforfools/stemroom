@@ -1,22 +1,30 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode, RefObject } from 'react';
 import type { CommentTrackSlot, TrackSlot } from '@stemroom/shared';
 import type { TempoTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
+import Icon from '../ui/Icon.tsx';
+import { useThemeColors } from '../theme/theme.ts';
+import type { ThemeColors } from '../theme/theme.ts';
+import { shortcutAllowed } from './keys.ts';
 import TimelineLane from './TimelineLane.tsx';
-import Waveform from './Waveform.tsx';
+import Waveform, { drawGrid } from './Waveform.tsx';
+import type { Beat } from './Waveform.tsx';
 import { nudgeRegion, barsOfRegion, snapEnd, snapRegion, snapStart, timeToX, xToTime } from './timeline.ts';
 import type { Region } from './timeline.ts';
-import { useThemeColors } from '../theme/theme.ts';
 import { useCanvas } from './useCanvas.ts';
 
 const t = en.player;
-const MIN_LABEL_PX = 28;
+const MIN_LABEL_PX = 34;
 const DRAG_PX = 4; // LP-1: movement beyond this on the ruler is a loop drag, not a seek; CM-3 the same on a lane
 const LONG_PRESS_MS = 500; // CM-3: touch
 const PRESS_TOLERANCE_PX = 10;
+const ROW = 'h-[72px]'; // same height as the track headers
+// ponytail: lanes are single canvases, so zoom stops where a canvas would pass 16384 device px;
+// draw only the visible window if longer songs need more zoom.
+const MAX_CANVAS_PX = 16384;
 
 export type TimelineProps = {
   timeline: TempoTimeline;
@@ -25,12 +33,14 @@ export type TimelineProps = {
   clickStrip: ReactNode;
   countStrip: ReactNode;
   clickAudible: boolean;
-  playheadRef: RefObject<HTMLDivElement | null>;
+  playheadRef: RefObject<HTMLDivElement | null>; // the lanes element; SongPlayer's frame loop sets its --ph (px)
   widthRef: RefObject<number>; // lane width in px, kept current for SongPlayer's frame loop
+  followRef: RefObject<((x: number) => void) | null>; // keeps the playhead in view while playing
   onSeek: (sec: number) => void;
   loop: Region | null;
   loopOn: boolean;
   snap: boolean;
+  onToggleSnap: () => void;
   onLoop: (region: Region, on?: boolean) => void;
   // M7 comments: markers of a lane, the draft range being created, and the gesture that creates one (CM-3)
   laneOverlay: (lane: CommentTrackSlot | null, width: number) => ReactNode;
@@ -38,38 +48,135 @@ export type TimelineProps = {
   onCommentDraft: (lane: CommentTrackSlot | null, region: Region) => void;
 };
 
-function ClickLane({ beats, durationSec, audible }: { beats: { sec: number; isDownbeat: boolean }[]; durationSec: number; audible: boolean }) {
-  const { fg, fgMuted } = useThemeColors(); // redraws when the theme changes
-  const draw = useCallback(
-    (g: CanvasRenderingContext2D, w: number, h: number) => {
-      for (const b of beats) {
-        const x = Math.round(timeToX(b.sec, w, durationSec));
-        g.fillStyle = b.isDownbeat ? fg : fgMuted;
-        const len = b.isDownbeat ? h * 0.7 : h * 0.35;
-        g.fillRect(x, (h - len) / 2, 1, len);
-      }
-    },
-    [beats, durationSec, fg, fgMuted],
-  );
-  const ref = useCanvas(draw);
-  return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" style={{ opacity: audible ? 1 : 0.35 }} />;
+function GridLane({ beats, durationSec, colors }: { beats: Beat[]; durationSec: number; colors: ThemeColors }) {
+  const draw = useCallback((g: CanvasRenderingContext2D, w: number, h: number) => drawGrid(g, w, h, beats, durationSec, colors), [beats, durationSec, colors]);
+  return <canvas ref={useCanvas(draw)} aria-hidden className="absolute inset-0 h-full w-full" />;
 }
 
-// Layout of plan section 10: left column of strips, right column of lanes, rows aligned.
-export default function Timeline({ timeline, durationSec, tracks, clickStrip, countStrip, clickAudible, playheadRef, widthRef, onSeek, loop, loopOn, snap, onLoop, laneOverlay, commentDraft, onCommentDraft }: TimelineProps) {
+function ClickLane({ beats, durationSec, audible, colors }: { beats: Beat[]; durationSec: number; audible: boolean; colors: ThemeColors }) {
+  const draw = useCallback(
+    (g: CanvasRenderingContext2D, w: number, h: number) => {
+      drawGrid(g, w, h, beats, durationSec, colors);
+      for (const b of beats) {
+        const x = Math.round(timeToX(b.sec, w, durationSec));
+        g.fillStyle = b.isDownbeat ? colors.fg : colors.fgMuted;
+        const len = b.isDownbeat ? h * 0.56 : h * 0.28;
+        g.fillRect(x, (h - len) / 2, 2, len);
+      }
+    },
+    [beats, durationSec, colors],
+  );
+  return <canvas ref={useCanvas(draw)} aria-hidden className="absolute inset-0 h-full w-full" style={{ opacity: audible ? 1 : 0.35 }} />;
+}
+
+function Ruler({ beats, durationSec, barStep, colors }: { beats: Beat[]; durationSec: number; barStep: number; colors: ThemeColors }) {
+  const draw = useCallback(
+    (g: CanvasRenderingContext2D, w: number, h: number) => {
+      const showBeats = beats.length > 0 && w / beats.length >= 6;
+      g.font = '500 10px ui-monospace, monospace';
+      g.textBaseline = 'top';
+      for (const b of beats) {
+        const x = Math.round(timeToX(b.sec, w, durationSec));
+        if (b.isDownbeat) {
+          const bar = b.bar;
+          const labelled = (bar - 1) % barStep === 0;
+          g.fillStyle = labelled ? colors.fgSubtle : colors.lineStrong;
+          g.fillRect(x, labelled ? 0 : h * 0.45, 1, h);
+          if (labelled) {
+            g.fillStyle = colors.fgMuted;
+            g.fillText(String(bar), x + 4, 3);
+          }
+        } else if (showBeats) {
+          g.fillStyle = colors.lineStrong;
+          g.fillRect(x, h * 0.7, 1, h * 0.3);
+        }
+      }
+    },
+    [beats, durationSec, barStep, colors],
+  );
+  return <canvas ref={useCanvas(draw)} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />;
+}
+
+// Layout of plan section 10, DAW style: sticky track headers on the left, sticky ruler on top,
+// lanes that zoom (Cmd/Ctrl + scroll, pinch on a trackpad, -/+ keys or buttons) and scroll sideways.
+export default function Timeline({ timeline, durationSec, tracks, clickStrip, countStrip, clickAudible, playheadRef, widthRef, followRef, onSeek, loop, loopOn, snap, onToggleSnap, onLoop, laneOverlay, commentDraft, onCommentDraft }: TimelineProps) {
+  const colors = useThemeColors();
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const [lanesEl, setLanesEl] = useState<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(0);
+  const [base, setBase] = useState(0); // visible lane width at zoom 1
+  const [zoom, setZoom] = useState(1);
+  const anchor = useRef<{ frac: number; viewX: number } | null>(null);
+
+  const maxZoom = base > 0 ? Math.max(1, MAX_CANVAS_PX / (typeof window === 'undefined' ? 2 : window.devicePixelRatio || 1) / base) : 1;
+  const width = Math.round(base * Math.min(zoom, maxZoom));
 
   useEffect(() => {
-    if (!lanesEl) return;
-    const ro = new ResizeObserver(([e]) => {
-      if (!e) return;
-      widthRef.current = e.contentRect.width;
-      setWidth(e.contentRect.width);
-    });
-    ro.observe(lanesEl);
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBase(Math.max(0, el.clientWidth - (headerRef.current?.offsetWidth ?? 0))));
+    ro.observe(el);
     return () => ro.disconnect();
-  }, [lanesEl, widthRef]);
+  }, []);
+
+  useLayoutEffect(() => {
+    widthRef.current = width;
+    const el = scrollerRef.current;
+    const a = anchor.current;
+    if (el && a) el.scrollLeft = a.frac * width - a.viewX;
+    anchor.current = null;
+  }, [width, widthRef]);
+
+  // Zoom keeping the time under `viewX` (px from the left edge of the visible lanes) in place.
+  const zoomTo = useCallback(
+    (next: number, viewX?: number) => {
+      const el = scrollerRef.current;
+      if (!el || width === 0) return;
+      const visible = el.clientWidth - (headerRef.current?.offsetWidth ?? 0);
+      const vx = viewX ?? visible / 2;
+      anchor.current = { frac: (el.scrollLeft + vx) / width, viewX: vx };
+      setZoom(Math.min(maxZoom, Math.max(1, next)));
+    },
+    [width, maxZoom],
+  );
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const viewX = e.clientX - el.getBoundingClientRect().left - (headerRef.current?.offsetWidth ?? 0);
+      zoomTo(zoom * Math.exp(-e.deltaY * 0.01), viewX);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoom, zoomTo]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !shortcutAllowed(e.key, e.target as HTMLElement | null) || (e.target as HTMLElement | null)?.closest?.('dialog')) return;
+      if (e.key === '=' || e.key === '+') zoomTo(zoom * 1.5);
+      else if (e.key === '-' || e.key === '_') zoomTo(zoom / 1.5);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoom, zoomTo]);
+
+  // While playing, page the view when the playhead leaves it (DAW "catch").
+  useEffect(() => {
+    followRef.current = (x: number) => {
+      const el = scrollerRef.current;
+      if (!el || el.scrollWidth <= el.clientWidth) return;
+      const visible = el.clientWidth - (headerRef.current?.offsetWidth ?? 0);
+      if (x < el.scrollLeft || x > el.scrollLeft + visible - 16) el.scrollLeft = x - 16;
+    };
+    return () => {
+      followRef.current = null;
+    };
+  }, [followRef]);
 
   const beats = useMemo(() => timeline.beatsBetween(0, durationSec), [timeline, durationSec]);
   const downbeats = useMemo(() => beats.filter((b) => b.isDownbeat), [beats]);
@@ -89,6 +196,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
     const r = el.getBoundingClientRect();
     return xToTime(clientX - r.left, r.width, durationSec);
   };
+  const X = (sec: number) => timeToX(sec, width, durationSec);
 
   // A region being dragged (ruler or handle); committed to SongPlayer on release.
   const [draft, setDraft] = useState<Region | null>(null);
@@ -114,7 +222,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
   const handle = (edge: 'start' | 'end') => {
     if (!shown) return null;
     const bars = barsOfRegion(timeline, shown);
-    const x = timeToX(edge === 'start' ? shown.startSec : shown.endSec, width, durationSec);
+    const x = X(edge === 'start' ? shown.startSec : shown.endSec);
     const move = (e: PointerEvent<HTMLDivElement>) => {
       if (!loop || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
       const sec = timeAt(e.clientX, lanesEl!);
@@ -139,7 +247,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
         aria-valuemax={durationSec}
         aria-valuenow={edge === 'start' ? shown.startSec : shown.endSec}
         aria-valuetext={t.barValue(edge === 'start' ? bars.from : bars.to)}
-        className="group absolute bottom-0 top-6 z-20 w-11 cursor-ew-resize touch-none outline-none"
+        className="group absolute top-5 z-30 h-7 w-11 cursor-ew-resize touch-none outline-none"
         style={{ left: edge === 'start' ? x : x - 44 }}
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
@@ -156,7 +264,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
           if (r) onLoop(r);
         }}
       >
-        <div className={`absolute inset-y-0 w-0.5 bg-sky-400 group-focus-visible:w-1 ${edge === 'start' ? 'left-0' : 'right-0'}`} />
+        <div className={`absolute inset-y-0 w-1.5 bg-cycle group-focus-visible:ring-2 group-focus-visible:ring-accent ${edge === 'start' ? 'left-0 rounded-l-sm' : 'right-0 rounded-r-sm'}`} />
       </div>
     );
   };
@@ -194,7 +302,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
       if (!p || p.long) return;
       if (p.touch && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > PRESS_TOLERANCE_PX) window.clearTimeout(p.timer);
       if (!p.moved && Math.abs(e.clientX - p.x0) <= DRAG_PX) return;
-      if (p.touch && Math.abs(e.clientY - p.y0) > Math.abs(e.clientX - p.x0)) return; // a vertical scroll
+      if (p.touch) return; // touch: a swipe scrolls the view
       p.moved = true;
       window.clearTimeout(p.timer);
       const a = timeAt(p.x0, e.currentTarget);
@@ -214,19 +322,19 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
     },
     onPointerCancel: endPress,
   });
-  const renderLane = (key: string, lane: CommentTrackSlot | null, children?: ReactNode, className = 'h-14 md:h-28') => {
-    const shown = laneDrag ?? commentDraft;
-    const x = shown ? timeToX(shown.region.startSec, width, durationSec) : 0;
-    const w = shown ? timeToX(shown.region.endSec, width, durationSec) - x : 0;
+  const renderLane = (key: string, lane: CommentTrackSlot | null, children: ReactNode, className = ROW) => {
+    const d = laneDrag ?? commentDraft;
+    const x = d ? X(d.region.startSec) : 0;
+    const w = d ? X(d.region.endSec) - x : 0;
     return (
       <TimelineLane
         key={key}
         {...laneGesture(lane)}
-        className={`${className} touch-pan-y select-none`}
+        className={`${className} touch-pan-x touch-pan-y select-none`}
         overlay={
           <>
             {laneOverlay(lane, width)}
-            {shown && shown.lane === lane && <div aria-hidden className="absolute inset-y-0 border border-dashed border-fg bg-fg/10" style={{ left: x, width: Math.max(2, w) }} />}
+            {d && d.lane === lane && <div aria-hidden className="absolute inset-y-1 rounded border border-dashed border-accent bg-accent/15" style={{ left: x, width: Math.max(2, w) }} />}
           </>
         }
       >
@@ -235,95 +343,135 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
     );
   };
 
+  const zoomed = Math.min(zoom, maxZoom);
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <div className="w-44 shrink-0 border-r border-line md:w-80">
-        <div className="h-12 border-b border-line" />
-        <div className="flex h-8 items-center border-b border-line px-3 text-sm text-fg-muted">{t.global}</div>
-        {tracks.map((tr) => (
-          <Fragment key={tr.slot}>{tr.strip}</Fragment>
-        ))}
-        {clickStrip}
-        {countStrip}
-      </div>
-      <div ref={setLanesEl} className="relative min-w-0 flex-1 cursor-pointer" onClick={(e) => {
-          if (swallowClick.current) return;
-          seekAt(e.clientX, e.currentTarget);
-        }}>
-        <div
-          className="relative h-12 touch-none overflow-hidden border-b border-line"
-          onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || (e.target as HTMLElement).closest('button,[role="slider"]')) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            rulerDrag.current = { x0: e.clientX, moved: false };
-          }}
-          onPointerMove={(e) => {
-            const d = rulerDrag.current;
-            if (!d || (!d.moved && Math.abs(e.clientX - d.x0) <= DRAG_PX)) return;
-            d.moved = true;
-            updateDraft(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget));
-          }}
-          onPointerUp={(e) => {
-            const d = rulerDrag.current;
-            rulerDrag.current = null;
-            if (!d) return;
-            if (d.moved) {
-              updateDraft(null);
-              onLoop(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget), true); // LP-1: a finished drag turns the loop on
-            } else seekAt(e.clientX, e.currentTarget);
-          }}
-          onPointerCancel={() => {
-            rulerDrag.current = null;
-            updateDraft(null);
-          }}
-        >
-          {downbeats.map((b) =>
-            (b.bar - 1) % barStep === 0 ? (
-              <span key={b.bar} className="pointer-events-none absolute bottom-0 border-l border-line-strong pl-1 text-xs leading-5 text-fg-muted" style={{ left: timeToX(b.sec, width, durationSec) }}>
-                {b.bar}
-              </span>
-            ) : null,
-          )}
-          {markers.map((m, i) => (
-            <div key={`${m.sec}-${m.name}`} className="absolute top-0 flex h-6 max-w-40" style={{ left: timeToX(m.sec, width, durationSec) }}>
-              <button
-                type="button"
-                aria-label={t.jumpTo(m.name)}
-                className="min-w-0 truncate rounded-l bg-sky-500/80 px-1.5 text-xs text-white"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSeek(m.sec);
-                }}
-              >
-                {m.name}
+    <div ref={scrollerRef} className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-bg">
+      <div className="flex min-h-full w-max min-w-full">
+        <div ref={headerRef} className="sticky left-0 z-30 w-[136px] shrink-0 border-r border-line bg-surface shadow-[2px_0_8px_rgb(0_0_0/0.25)] md:w-[264px]">
+          <div className="sticky top-0 z-10 flex h-12 items-center gap-1 border-b border-line bg-surface px-2">
+            <button type="button" className="btn-icon on-accent" aria-pressed={snap} aria-label={t.snap} title={`${t.snap} (Shift = free)`} onClick={onToggleSnap}>
+              <Icon name="magnet" />
+            </button>
+            <div className="ml-auto flex items-center gap-0.5">
+              <button type="button" className="btn-ghost w-8 px-0" aria-label={t.zoomOut} title={`${t.zoomOut} (−)`} disabled={zoomed <= 1} onClick={() => zoomTo(zoom / 1.5)}>
+                <Icon name="minus" />
               </button>
-              <button type="button" aria-label={t.loopSection(m.name)} className="w-6 shrink-0 rounded-r bg-sky-700/80 text-xs text-white" onClick={() => loopSection(i)}>
-                {t.loopSectionIcon}
+              <button type="button" className="btn-ghost w-8 px-0" aria-label={t.zoomIn} title={`${t.zoomIn} (+)`} disabled={zoomed >= maxZoom} onClick={() => zoomTo(zoom * 1.5)}>
+                <Icon name="plus" />
               </button>
             </div>
+          </div>
+          <div className="flex h-7 items-center border-b border-line px-3">
+            <span className="label">{t.global}</span>
+          </div>
+          {tracks.map((tr) => (
+            <Fragment key={tr.slot}>{tr.strip}</Fragment>
           ))}
+          {clickStrip}
+          {countStrip}
         </div>
-        {renderLane('global', null, undefined, 'h-8')}
-        {tracks.map((tr) =>
-          renderLane(
-            tr.slot,
-            tr.slot,
-            <Waveform peaks={tr.peaks} color={tr.color} audible={tr.audible} />,
-          ),
-        )}
-        {renderLane('click', 'CLICK', <ClickLane beats={beats} durationSec={durationSec} audible={clickAudible} />)}
-        <TimelineLane />
-        {shown && (
+
+        <div
+          ref={(el) => {
+            setLanesEl(el);
+            playheadRef.current = el;
+          }}
+          className="relative shrink-0 cursor-text"
+          style={{ width }}
+          onClick={(e) => {
+            if (swallowClick.current) return;
+            seekAt(e.clientX, e.currentTarget);
+          }}
+        >
+          {/* ruler: marker row + bar ruler with the cycle bar */}
           <div
-            aria-hidden
-            className={`pointer-events-none absolute inset-y-0 z-[5] ${loopOn || draft ? 'bg-sky-400/25' : 'border-x border-dashed border-sky-400/60 bg-sky-400/10'}`}
-            style={{ left: timeToX(shown.startSec, width, durationSec), width: timeToX(shown.endSec, width, durationSec) - timeToX(shown.startSec, width, durationSec) }}
-          />
-        )}
-        {handle('start')}
-        {handle('end')}
-        <div ref={playheadRef} aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-10 w-0.5 bg-fg will-change-transform" />
+            className="sticky top-0 z-20 h-12 cursor-pointer touch-none border-b border-line bg-surface"
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || (e.target as HTMLElement).closest('button,[role="slider"]')) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              rulerDrag.current = { x0: e.clientX, moved: false };
+            }}
+            onPointerMove={(e) => {
+              const d = rulerDrag.current;
+              if (!d || (!d.moved && Math.abs(e.clientX - d.x0) <= DRAG_PX)) return;
+              d.moved = true;
+              updateDraft(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget));
+            }}
+            onPointerUp={(e) => {
+              const d = rulerDrag.current;
+              rulerDrag.current = null;
+              if (!d) return;
+              if (d.moved) {
+                updateDraft(null);
+                onLoop(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget), true); // LP-1: a finished drag turns the loop on
+              } else seekAt(e.clientX, e.currentTarget);
+            }}
+            onPointerCancel={() => {
+              rulerDrag.current = null;
+              updateDraft(null);
+            }}
+          >
+            <div className="absolute inset-x-0 top-5 bottom-0">
+              <Ruler beats={beats} durationSec={durationSec} barStep={barStep} colors={colors} />
+            </div>
+            {shown && (
+              <div
+                aria-hidden
+                className={`pointer-events-none absolute top-5 h-7 ${loopOn || draft ? 'bg-cycle/35' : 'bg-cycle/12'}`}
+                style={{ left: X(shown.startSec), width: X(shown.endSec) - X(shown.startSec) }}
+              />
+            )}
+            {markers.map((m, i) => (
+              <div key={`${m.sec}-${m.name}`} className="group/m absolute top-0.5 flex h-[18px] max-w-44 items-stretch" style={{ left: X(m.sec) }}>
+                <button
+                  type="button"
+                  aria-label={t.jumpTo(m.name)}
+                  title={t.jumpTo(m.name)}
+                  className="min-w-0 truncate rounded-l-[3px] border-l-2 border-accent bg-accent/20 pr-1.5 pl-1 text-[11px] leading-none font-medium text-fg hover:bg-accent/35"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSeek(m.sec);
+                  }}
+                >
+                  {m.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t.loopSection(m.name)}
+                  title={t.loopSection(m.name)}
+                  className="flex w-5 shrink-0 items-center justify-center rounded-r-[3px] bg-accent/20 text-fg-muted hover:bg-cycle hover:text-black"
+                  onClick={() => loopSection(i)}
+                >
+                  <Icon name="cycle" size={11} />
+                </button>
+              </div>
+            ))}
+            {handle('start')}
+            {handle('end')}
+            <div aria-hidden className="pointer-events-none absolute bottom-0 left-0 z-10 [transform:translateX(var(--ph,0px))]">
+              <div className="-ml-[5px] h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-fg" />
+            </div>
+          </div>
+
+          {renderLane('global', null, <GridLane beats={beats} durationSec={durationSec} colors={colors} />, 'h-7')}
+          {tracks.map((tr) =>
+            renderLane(tr.slot, tr.slot, <Waveform peaks={tr.peaks} color={tr.color} name={tr.name} audible={tr.audible} beats={beats} durationSec={durationSec} colors={colors} />),
+          )}
+          {renderLane('click', 'CLICK', <ClickLane beats={beats} durationSec={durationSec} audible={clickAudible} colors={colors} />)}
+          <TimelineLane className={ROW}>
+            <GridLane beats={beats} durationSec={durationSec} colors={colors} />
+          </TimelineLane>
+
+          {shown && (
+            <div
+              aria-hidden
+              className={`pointer-events-none absolute top-12 bottom-0 z-[5] border-x ${loopOn || draft ? 'border-cycle/70 bg-cycle/[0.07]' : 'border-dashed border-cycle/40'}`}
+              style={{ left: X(shown.startSec), width: X(shown.endSec) - X(shown.startSec) }}
+            />
+          )}
+          <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-[25] w-px bg-fg shadow-[0_0_6px_rgb(255_255_255/0.35)] will-change-transform [transform:translateX(var(--ph,0px))]" />
+        </div>
       </div>
     </div>
   );

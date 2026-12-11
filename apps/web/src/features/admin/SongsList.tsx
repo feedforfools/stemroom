@@ -6,7 +6,8 @@ import { useRef, useState } from 'react';
 import { en } from '@/i18n/en';
 import type { AdminSongRow } from '@/server/admin';
 import { moveItem } from './logic.ts';
-import { btn, errorText } from './ui.tsx';
+import Icon from '../ui/Icon.tsx';
+import { errorText, ghost } from './ui.tsx';
 import { useWrite } from './useWrite.ts';
 
 const t = en.admin.songsPage;
@@ -44,26 +45,26 @@ export default function SongsList({ active: initial, archived }: { active: Admin
 
   const title = (s: AdminSongRow) => (
     <div className="min-w-0 flex-1">
-      <Link href={`/admin/songs/${s.id}`} className="font-medium underline-offset-2 hover:underline">
+      <Link href={`/admin/songs/${s.id}`} className="text-[14px] font-medium underline-offset-2 hover:underline">
         {s.title}
       </Link>
-      <div className="truncate text-sm text-fg-muted">{s.artist ?? t.noArtist}</div>
+      <div className="truncate text-[12px] text-fg-muted">{s.artist ?? t.noArtist}</div>
     </div>
   );
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-4">
       {error && (
         <p role="alert" className={errorText}>
           {error}
         </p>
       )}
-      <section aria-labelledby="setlist-h" className="flex flex-col gap-2">
-        <h2 id="setlist-h" className="text-lg font-semibold">
+      <section aria-labelledby="setlist-h" className="panel flex flex-col gap-2 p-4">
+        <h2 id="setlist-h" className="text-[15px] font-semibold">
           {t.setlist}
         </h2>
-        {active.length === 0 && <p className="text-fg-muted">{t.emptySetlist}</p>}
-        <ol className="flex flex-col gap-2">
+        {active.length === 0 && <p className="text-[13px] text-fg-muted">{t.emptySetlist}</p>}
+        <ol className="flex flex-col gap-1.5">
           {active.map((s, i) => (
             <li
               key={s.id}
@@ -86,39 +87,39 @@ export default function SongsList({ active: initial, archived }: { active: Admin
                 setOver(null);
                 if (from !== null) void move(from, i);
               }}
-              className={`flex cursor-grab flex-wrap items-center gap-2 rounded-md border bg-surface p-2 ${over === i ? 'border-fg' : 'border-line'}`}
+              className={`flex cursor-grab flex-wrap items-center gap-2 rounded-lg border bg-bg/40 p-2 ${over === i ? 'border-accent' : 'border-line'}`}
             >
-              <span className="w-8 text-center text-sm text-fg-muted">{i + 1}</span>
+              <span className="w-8 text-center font-mono text-[12px] text-fg-subtle">{i + 1}</span>
               {title(s)}
-              <button type="button" className={btn} aria-label={t.moveUp(s.title)} disabled={i === 0} onClick={() => move(i, i - 1)}>
-                {'↑'}
+              <button type="button" className="btn-icon" aria-label={t.moveUp(s.title)} disabled={i === 0} onClick={() => move(i, i - 1)}>
+                <Icon name="chevronRight" className="-rotate-90" />
               </button>
               <button
                 type="button"
-                className={btn}
+                className="btn-icon"
                 aria-label={t.moveDown(s.title)}
                 disabled={i === active.length - 1}
                 onClick={() => move(i, i + 1)}
               >
-                {'↓'}
+                <Icon name="chevronRight" className="rotate-90" />
               </button>
-              <button type="button" className={btn} aria-label={t.archiveLabel(s.title)} disabled={busyId === s.id} onClick={() => setArchived(s, true)}>
+              <button type="button" className={ghost} aria-label={t.archiveLabel(s.title)} disabled={busyId === s.id} onClick={() => setArchived(s, true)}>
                 {t.archive}
               </button>
             </li>
           ))}
         </ol>
       </section>
-      <section aria-labelledby="archived-h" className="flex flex-col gap-2">
-        <h2 id="archived-h" className="text-lg font-semibold">
+      <section aria-labelledby="archived-h" className="panel flex flex-col gap-2 p-4">
+        <h2 id="archived-h" className="text-[15px] font-semibold">
           {t.archivedTitle}
         </h2>
-        {archived.length === 0 && <p className="text-fg-muted">{t.emptyArchived}</p>}
-        <ul className="flex flex-col gap-2">
+        {archived.length === 0 && <p className="text-[13px] text-fg-muted">{t.emptyArchived}</p>}
+        <ul className="flex flex-col gap-1.5">
           {archived.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-md border border-line p-2 opacity-70">
+            <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg/40 p-2 opacity-70">
               {title(s)}
-              <button type="button" className={btn} aria-label={t.unarchiveLabel(s.title)} disabled={busyId === s.id} onClick={() => setArchived(s, false)}>
+              <button type="button" className={ghost} aria-label={t.unarchiveLabel(s.title)} disabled={busyId === s.id} onClick={() => setArchived(s, false)}>
                 {t.unarchive}
               </button>
             </li>

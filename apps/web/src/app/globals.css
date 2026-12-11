@@ -2,39 +2,179 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* UI-5: semantic colors; dark is the default, `html.light` switches them. */
+/* UI-5: semantic colors; dark (graphite, DAW-like) is the default, `html.light` switches them. */
 :root {
-  --bg: #0a0a0a;
-  --surface: #18181b; /* zinc-900 */
-  --surface-2: #27272a; /* zinc-800 */
-  --line: #27272a; /* zinc-800 */
-  --line-strong: #3f3f46; /* zinc-700 */
-  --fg: #ededed;
-  --fg-muted: #a1a1aa; /* zinc-400 */
+  color-scheme: dark;
+  --bg: #101114; /* arrange area */
+  --surface: #17191d; /* panels: control bar, track headers, mixer */
+  --surface-2: #22252b; /* raised: buttons, fields */
+  --surface-3: #2c3038; /* hover */
+  --line: #24272d;
+  --line-strong: #353942;
+  --fg: #e8eaed;
+  --fg-muted: #9aa0a9;
+  --fg-subtle: #5f6570;
+  --accent: #8b7cf6; /* focus, selection, brand */
+  --play: #34d399;
+  --cycle: #f5b740;
+  --mute: #60a5fa;
+  --solo: #facc15;
+  --danger: #f87171;
+  --lcd-bg: #0a0b0d;
+  --lcd-fg: #d6e4f0;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
 html.light {
-  --bg: #ffffff;
-  --surface: #f4f4f5; /* zinc-100 */
-  --surface-2: #e4e4e7; /* zinc-200 */
-  --line: #d4d4d8; /* zinc-300 */
-  --line-strong: #a1a1aa; /* zinc-400 */
-  --fg: #18181b; /* zinc-900 */
-  --fg-muted: #52525b; /* zinc-600 */
+  color-scheme: light;
+  --bg: #eef0f3;
+  --surface: #ffffff;
+  --surface-2: #e7e9ee;
+  --surface-3: #dcdfe5;
+  --line: #e1e4e9;
+  --line-strong: #c8cdd5;
+  --fg: #15171a;
+  --fg-muted: #5b616b;
+  --fg-subtle: #9aa0a9;
+  --accent: #6d5ce8;
+  --play: #059669;
+  --cycle: #d97706;
+  --mute: #2563eb;
+  --solo: #ca8a04;
+  --danger: #dc2626;
+  --lcd-bg: #1b1d22;
+  --lcd-fg: #d6e4f0;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.08);
 }
 
 @theme inline static {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-play: var(--play);
+  --color-cycle: var(--cycle);
+  --color-mute: var(--mute);
+  --color-solo: var(--solo);
+  --color-danger: var(--danger);
+  --color-lcd-bg: var(--lcd-bg);
+  --color-lcd-fg: var(--lcd-fg);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
 body {
   background: var(--bg);
   color: var(--fg);
-  font-family: system-ui, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Buttons: compact for a mouse, 44 px for touch (UI rules, plan section 10). */
+@utility btn {
+  @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 text-[13px] font-medium whitespace-nowrap text-fg transition-colors select-none hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11;
+  box-shadow: var(--shadow);
+}
+@utility btn-icon {
+  @apply btn w-8 px-0 pointer-coarse:w-11;
+}
+@utility btn-ghost {
+  @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-fg-muted transition-colors select-none hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11;
+}
+@utility btn-primary {
+  @apply btn bg-accent text-white hover:bg-accent hover:brightness-110;
+}
+/* Toggle colors: add one of these to a .btn with aria-pressed. */
+@utility on-fg {
+  &[aria-pressed='true'] {
+    @apply bg-fg text-bg hover:bg-fg;
+  }
+}
+@utility on-cycle {
+  &[aria-pressed='true'] {
+    @apply bg-cycle text-black hover:bg-cycle;
+  }
+}
+@utility on-play {
+  &[aria-pressed='true'] {
+    @apply bg-play text-black hover:bg-play;
+  }
+}
+@utility on-mute {
+  &[aria-pressed='true'] {
+    @apply bg-mute text-black hover:bg-mute;
+  }
+}
+@utility on-solo {
+  &[aria-pressed='true'] {
+    @apply bg-solo text-black hover:bg-solo;
+  }
+}
+@utility on-accent {
+  &[aria-pressed='true'] {
+    @apply bg-accent text-white hover:bg-accent;
+  }
+}
+@utility field {
+  @apply h-8 rounded-md border border-line-strong bg-bg px-2 text-[13px] text-fg outline-none focus:border-accent pointer-coarse:h-11;
+}
+@utility panel {
+  @apply rounded-xl border border-line bg-surface;
+}
+@utility lcd {
+  @apply rounded-md bg-lcd-bg font-mono text-lcd-fg tabular-nums;
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.6),
+    0 1px 0 rgb(255 255 255 / 0.04);
+}
+@utility label {
+  @apply text-[10px] font-semibold tracking-[0.08em] text-fg-subtle uppercase;
+}
+
+/* Slim horizontal fader (native range). --pct is the filled part, --fill its color, set inline. */
+@utility hfader {
+  @apply h-5 w-full cursor-pointer appearance-none bg-transparent pointer-coarse:h-11;
+  &::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--fill, var(--fg-muted)) var(--pct), var(--surface-3) var(--pct));
+  }
+  &::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--surface-3);
+  }
+  &::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--fill, var(--fg-muted));
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 10px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 3px;
+    background: var(--fg);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+  }
+  &::-moz-range-thumb {
+    width: 10px;
+    height: 14px;
+    border: 0;
+    border-radius: 3px;
+    background: var(--fg);
+  }
 }

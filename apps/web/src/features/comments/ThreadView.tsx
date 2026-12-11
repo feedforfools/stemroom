@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Comment, Thread } from '@stemroom/shared';
 import { en } from '@/i18n/en';
-import { btn } from '../player/Transport.tsx';
+import Icon from '../ui/Icon.tsx';
 import * as api from './api.ts';
 import CommentText from './CommentText.tsx';
 import CommentTextarea from './CommentTextarea.tsx';
@@ -61,24 +61,29 @@ export default function ThreadView({
     const liked = c.likedBy.includes(memberId);
     const likers = c.likedBy.map((id) => members[id]?.name ?? t.unknownMember).join(', ');
     return (
-      <li key={c.id} className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-fg-muted">
-          <span className="text-sm font-medium" style={{ color: author?.color }}>
-            {author?.name ?? t.unknownMember}
+      <li key={c.id} className={`flex flex-col gap-1.5 ${first ? '' : 'ml-3 border-l border-line pl-3'}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-fg-muted">
+          <span
+            aria-hidden
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-black"
+            style={{ background: author?.color ?? 'var(--fg-muted)' }}
+          >
+            {(author?.shortName ?? t.unknownMember).slice(0, 1)}
           </span>
+          <span className="text-[12px] font-semibold text-fg">{author?.name ?? t.unknownMember}</span>
           <span>{relativeTime(c.createdAt, now, t.locale)}</span>
           {c.editedAt && <span>({t.edited})</span>}
         </div>
         {c.deleted ? (
-          <p className="text-sm italic text-fg-muted">{t.deleted}</p>
+          <p className="text-[13px] text-fg-muted italic">{t.deleted}</p>
         ) : editing?.id === c.id ? (
           <>
             <CommentTextarea value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} onSubmit={() => void saveEdit()} label={t.editLabel} disabled={busy} />
             <div className="flex gap-2">
-              <button type="button" className={btn} disabled={busy || !editing.text.trim()} onClick={() => void saveEdit()}>
+              <button type="button" className="btn-primary h-7 text-[12px]" disabled={busy || !editing.text.trim()} onClick={() => void saveEdit()}>
                 {t.save}
               </button>
-              <button type="button" className={btn} onClick={() => setEditing(null)}>
+              <button type="button" className="btn-ghost h-7 px-2 text-[12px]" onClick={() => setEditing(null)}>
                 {t.cancel}
               </button>
             </div>
@@ -89,23 +94,25 @@ export default function ThreadView({
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
-                className={btn}
+                className="btn-ghost on-accent h-7 px-2 text-[12px]"
                 aria-pressed={liked}
+                aria-label={t.like(c.likedBy.length)}
                 title={likers ? t.likedBy(likers) : t.noLikes}
                 disabled={busy}
                 onClick={() => void run(() => api.setLike(c.id, !liked))}
               >
-                {t.like(c.likedBy.length)}
+                <Icon name="heart" size={13} />
+                <span aria-hidden className="tabular-nums">{c.likedBy.length}</span>
               </button>
               {c.authorId === memberId && (
-                <button type="button" className={btn} onClick={() => setEditing({ id: c.id, text: c.body ?? '' })}>
+                <button type="button" className="btn-ghost h-7 px-2 text-[12px]" onClick={() => setEditing({ id: c.id, text: c.body ?? '' })}>
                   {t.edit}
                 </button>
               )}
               {(c.authorId === memberId || isAdmin) && (
                 <button
                   type="button"
-                  className={btn}
+                  className="btn-ghost h-7 px-2 text-[12px] text-danger"
                   disabled={busy}
                   onClick={() => {
                     if (window.confirm(t.confirmDelete)) void run(() => api.deleteComment(c.id));
@@ -119,11 +126,12 @@ export default function ThreadView({
         )}
         {first && (
           <div className="flex flex-wrap gap-1">
-            <button type="button" className={btn} disabled={busy} onClick={() => void run(() => api.setResolved(thread.id, !thread.resolvedAt))}>
+            <button type="button" className="btn h-7 text-[12px]" disabled={busy} onClick={() => void run(() => api.setResolved(thread.id, !thread.resolvedAt))}>
               {thread.resolvedAt ? t.reopen : t.resolve}
             </button>
             {thread.endSec > thread.startSec && (
-              <button type="button" className={btn} onClick={() => onLoop({ startSec: thread.startSec, endSec: thread.endSec })}>
+              <button type="button" className="btn h-7 text-[12px]" onClick={() => onLoop({ startSec: thread.startSec, endSec: thread.endSec })}>
+                <Icon name="cycle" size={13} />
                 {t.loopThis}
               </button>
             )}
@@ -134,11 +142,11 @@ export default function ThreadView({
   };
 
   return (
-    <div className="flex flex-col gap-3 border-t border-line px-3 py-3">
+    <div className="mt-2.5 flex flex-col gap-3 border-t border-line pt-2.5">
       <ul className="flex flex-col gap-3">{thread.comments.map((c, i) => renderComment(c, i === 0))}</ul>
       <CommentTextarea value={reply} onChange={setReply} onSubmit={() => void sendReply()} label={t.replyLabel} disabled={busy} />
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      <button type="button" className={`${btn} self-start`} disabled={busy || !reply.trim()} onClick={() => void sendReply()}>
+      {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
+      <button type="button" className="btn-primary self-start" disabled={busy || !reply.trim()} onClick={() => void sendReply()}>
         {t.send}
       </button>
     </div>

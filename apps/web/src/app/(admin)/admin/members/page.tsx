@@ -8,8 +8,8 @@ export default async function MembersPage() {
   await requireAdminPage();
   const members = await listAllMembers();
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
-      <h1 className="text-2xl font-semibold">{en.admin.membersPage.title}</h1>
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6">
+      <h1 className="text-[20px] font-semibold tracking-tight">{en.admin.membersPage.title}</h1>
       <MembersTable members={members} />
     </main>
   );

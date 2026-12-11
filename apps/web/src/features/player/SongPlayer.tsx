@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createEngine, estimateDecodedBytes, gates, loadAudioBytes } from '@stemroom/engine';
 import type { ChannelId, ChannelParams, EngineState, LoadInput } from '@stemroom/engine';
@@ -20,9 +19,12 @@ import type { Write } from '../comments/ThreadView.tsx';
 import type { BandMember } from '../comments/types.ts';
 import { useCollapsed } from '../comments/useCollapsed.ts';
 import { useThreads } from '../comments/useThreads.ts';
-import ChannelStrip, { Fader } from './ChannelStrip.tsx';
+import ChannelStrip from './ChannelStrip.tsx';
+import { VFader } from './Controls.tsx';
+import Icon from '../ui/Icon.tsx';
+import { posFromDb } from './taper.ts';
 import { saveBlob } from './download.ts';
-import { downloadName, formatPosition } from './format.ts';
+import { downloadName, formatDb, formatPosition } from './format.ts';
 import { shortcutAllowed } from './keys.ts';
 import LoopBars from './LoopBars.tsx';
 import MixDialog from './MixDialog.tsx';
@@ -30,7 +32,7 @@ import Sheet from './Sheet.tsx';
 import Timeline from './Timeline.tsx';
 import { timeToX } from './timeline.ts';
 import type { Region } from './timeline.ts';
-import Transport, { btn, CountBars } from './Transport.tsx';
+import Transport, { CountBars } from './Transport.tsx';
 
 const t = en.player;
 // Test hook (plan section 12): window.__stemroom is never exposed in a normal production build.
@@ -96,7 +98,7 @@ export default function SongPlayer({
   const [loopOn, setLoopOn] = useState(false);
   const [snap, setSnap] = useState(true);
   const [sheet, setSheet] = useState<ChannelId | null>(null); // phone: strip of one channel
-  const [mixerOpen, setMixerOpen] = useState(false); // phone: all strips
+  const [mixerOpen, setMixerOpen] = useState(false); // desktop: bottom panel; phone: sheet with all strips
   const [mixOpen, setMixOpen] = useState(false); // DL-2
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const desktop = useSyncExternalStore(subscribeWide, () => window.matchMedia('(min-width: 768px)').matches, () => true);
@@ -127,11 +129,10 @@ export default function SongPlayer({
   const savePending = useRef(false);
   const edited = useRef(false); // an edit made before the saved mix arrives wins over it
 
-  const timeRef = useRef<HTMLSpanElement>(null);
-  const barRef = useRef<HTMLSpanElement>(null);
-  const tempoRef = useRef<HTMLSpanElement>(null);
+  const lcdRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const laneWidth = useRef(0);
+  const followRef = useRef<((x: number) => void) | null>(null);
   const meters = useRef<Partial<Record<ChannelId, Set<HTMLDivElement>>>>({});
   const loopRef = useRef<Region | null>(null);
   const loopOnRef = useRef(false);
@@ -314,6 +315,16 @@ export default function SongPlayer({
   useEffect(() => {
     let alive = true;
     if (EXPOSE_HOOK) window.__stemroom = engine;
+    // MIX-6: a reload or a closed tab never unmounts React, so a pending save is sent when the page goes away
+    const flush = () => {
+      if (!savePending.current) return;
+      savePending.current = false;
+      window.clearTimeout(saveTimer.current);
+      void putMix(true).catch(() => {});
+    };
+    const onHidden = () => document.visibilityState === 'hidden' && flush();
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onHidden);
     const offs = [
       engine.on('state', (s) => setEngineState(s as EngineState)),
       engine.on('loadprogress', (e) => {
@@ -390,11 +401,9 @@ export default function SongPlayer({
     return () => {
       alive = false;
       offs.forEach((off) => off());
-      window.clearTimeout(saveTimer.current);
-      if (savePending.current) {
-        savePending.current = false;
-        void putMix(true).catch(() => {});
-      }
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onHidden);
+      flush();
       engine.unload(); // LD-4
       if (window.__stemroom === engine) window.__stemroom = undefined;
     };
@@ -408,21 +417,25 @@ export default function SongPlayer({
       const pos = Math.max(0, engine.getPosition());
       const bb = timeline.barBeatAt(pos);
       const m = timeline.meterAt(pos);
-      if (timeRef.current) timeRef.current.textContent = formatPosition(pos);
-      if (barRef.current) barRef.current.textContent = `${bb.bar}.${bb.beat}`;
-      if (tempoRef.current) tempoRef.current.textContent = `${Math.round(m.bpm * 10) / 10} BPM ${m.num}/${m.den}`;
-      if (playheadRef.current) {
-        playheadRef.current.style.transform = `translateX(${timeToX(pos, laneWidth.current, manifest.durationSec) - 1}px)`;
+      const lcd: Record<string, string> = { time: formatPosition(pos), bar: `${bb.bar}.${bb.beat}`, tempo: `${Math.round(m.bpm * 10) / 10}`, sig: `${m.num}/${m.den}` };
+      for (const el of lcdRef.current?.querySelectorAll<HTMLElement>('[data-lcd]') ?? []) {
+        const v = lcd[el.dataset.lcd!] ?? '';
+        if (el.textContent !== v) el.textContent = v;
       }
+      const x = timeToX(pos, laneWidth.current, manifest.durationSec);
+      playheadRef.current?.style.setProperty('--ph', `${x}px`);
       const s = engine.getState();
       if (s === 'playing' || s === 'counting') {
+        if (s === 'playing') followRef.current?.(x);
         const levels = engine.getLevels();
         for (const [id, els] of Object.entries(meters.current)) {
-          for (const el of els) el.style.transform = `scaleX(${Math.min(1, levels[id as ChannelId] ?? 0)})`;
+          const peak = levels[id as ChannelId] ?? 0;
+          const cover = 1 - (peak > 0 ? posFromDb(Math.min(6, 20 * Math.log10(peak))) : 0); // meters follow the fader scale
+          for (const el of els) el.style.transform = `scaleY(${cover})`;
         }
         metersLit = true;
       } else if (metersLit) {
-        for (const els of Object.values(meters.current)) for (const el of els) el.style.transform = 'scaleX(0)';
+        for (const els of Object.values(meters.current)) for (const el of els) el.style.transform = '';
         metersLit = false;
       }
       raf = requestAnimationFrame(tick);
@@ -458,6 +471,10 @@ export default function SongPlayer({
         case 'l':
         case 'L':
           once(toggleLoop);
+          break;
+        case 'x':
+        case 'X':
+          once(() => setMixerOpen((v) => !v));
           break;
         case 'ArrowLeft':
           seekBar(-1);
@@ -498,8 +515,8 @@ export default function SongPlayer({
     };
   }, []);
 
-  // One channel strip: `row` in the timeline, `sheet` in the phone sheets.
-  const stripOf = (id: ChannelId, variant: 'row' | 'sheet') => {
+  // One channel strip: `header` in the arrange view, `strip` in the mixer.
+  const stripOf = (id: ChannelId, variant: 'header' | 'strip') => {
     const x = manifest.tracks.find((tr) => tr.slot === id);
     const aux = id === 'CLICK' ? mix.click : mix.count;
     const p = x ? (mix.tracks[x.slot] ?? defaults.tracks[x.slot]!) : { ...aux, solo: false };
@@ -508,6 +525,7 @@ export default function SongPlayer({
       <ChannelStrip
         key={id}
         id={id}
+        index={x ? manifest.tracks.indexOf(x) + 1 : null}
         name={name}
         color={x ? x.color : '#a1a1aa'}
         gainDb={p.gainDb}
@@ -531,119 +549,159 @@ export default function SongPlayer({
   const canRender = engineState === 'ready' || engineState === 'playing' || engineState === 'paused' || engineState === 'counting';
   const channelIds: ChannelId[] = [...manifest.tracks.map((x) => x.slot), 'CLICK', 'COUNT'];
 
-  return (
-    <main className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-4 border-b border-line px-4 py-2">
-        <Link href="/" className="flex h-11 items-center text-sm text-fg-muted">
-          {t.back}
-        </Link>
-        <h1 className="text-lg font-semibold">
-          {manifest.title}
-          {manifest.key && <span className="text-fg-muted"> · {manifest.key}</span>}
-        </h1>
-        <button type="button" className={`${btn} ml-auto`} onClick={() => setMixOpen(true)}>
-          {t.downloadMix}
-        </button>
+  const subtitle = [manifest.artist, manifest.key].filter(Boolean).join(' · ');
+  const notices = (
+    <>
+      {!online && <p role="status" className="rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px] text-amber-200">{t.offline}</p>}
+      {warnMb !== null && (
+        <div role="alert" className="flex items-center gap-3 rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px]">
+          <span className="flex-1">{t.memoryWarning(warnMb)}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setWarnMb(null);
+              void loadAudio.current();
+            }}
+          >
+            {t.loadAnyway}
+          </button>
+        </div>
+      )}
+      {failed && (
+        <div role="alert" className="flex items-center gap-3 rounded-md bg-danger/15 px-3 py-1.5 text-[13px]">
+          <span className="flex-1">{t.error}</span>
+          <button type="button" className="btn" onClick={() => void loadAudio.current()}>
+            {t.retry}
+          </button>
+        </div>
+      )}
+      {saveFailed && <p role="status" className="rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px]">{t.mixNotSaved}</p>}
+      {downloadFailed && <p role="alert" className="rounded-md bg-danger/15 px-3 py-1.5 text-[13px]">{t.downloadFailed}</p>}
+    </>
+  );
+  const master = (
+    <div className="flex h-full w-[92px] shrink-0 flex-col items-center gap-2 border-l border-line-strong bg-surface pb-2">
+      <div className="h-1 w-full bg-fg-muted" />
+      <div className="text-xs font-semibold">{t.master}</div>
+      <div className="h-[30px]" />
+      <div className="h-6 pointer-coarse:h-11" />
+      <div className="flex min-h-24 flex-1">
+        <VFader label={t.master} db={mix.masterGainDb} allowInfinity={false} defaultDb={0} onChange={(db) => db !== null && onMaster(db)} />
       </div>
+      <div className="lcd w-16 py-0.5 text-center text-[11px]">{formatDb(mix.masterGainDb)}</div>
+      <div className="h-6 pointer-coarse:h-11" />
+    </div>
+  );
+  const mixerTools = (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="label md:hidden">{t.countIn}</span>
+      <CountBars className="flex md:hidden" countBars={mix.count.bars} onCountBars={(bars) => onCount({ bars })} />
+      <LoopBars className="flex md:hidden" timeline={timeline} durationSec={manifest.durationSec} region={loop} onApply={(r) => setLoop(r)} />
+      <button type="button" className="btn ml-auto" onClick={resetMix} title={t.resetMix}>
+        <Icon name="reset" size={14} />
+        {t.resetMix}
+      </button>
+    </div>
+  );
+  const strips = (
+    <div className="flex h-full min-w-max">
+      {channelIds.map((id) => stripOf(id, 'strip'))}
+      {master}
+    </div>
+  );
+
+  return (
+    <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <Transport
+        title={manifest.title}
+        subtitle={subtitle}
         engineState={engineState}
         timeline={timeline}
         durationSec={manifest.durationSec}
         loop={loop}
         loopOn={loopOn}
-        snap={snap}
-        onToggleLoop={toggleLoop}
-        onToggleSnap={() => setSnap((v) => !v)}
-        onLoopBars={(r) => setLoop(r)}
-        onOpenMixer={() => setMixerOpen(true)}
+        mixerOpen={mixerOpen}
+        commentsOpen={desktop ? !collapsed : commentsOpen}
         openComments={openCount}
-        onOpenComments={() => setCommentsOpen(true)}
         clickOn={!mix.click.mute}
         countOn={mix.count.enabled}
         countBars={mix.count.bars}
-        masterDb={mix.masterGainDb}
+        onToStart={() => engine.seek(loopOn && loop ? loop.startSec : 0)}
         onStop={stop}
         onPlayPause={playPause}
+        onToggleLoop={toggleLoop}
+        onLoopBars={(r) => setLoop(r)}
         onToggleClick={toggleClick}
         onToggleCount={() => onCount({ enabled: !mixRef.current.count.enabled })}
         onCountBars={(bars) => onCount({ bars })}
-        onMaster={onMaster}
-        onResetMix={resetMix}
-        timeRef={timeRef}
-        barRef={barRef}
-        tempoRef={tempoRef}
+        onToggleMixer={() => setMixerOpen((v) => !v)}
+        onToggleComments={() => (desktop ? setCollapsed(!collapsed) : setCommentsOpen(true))}
+        onDownloadMix={() => setMixOpen(true)}
+        lcdRef={lcdRef}
       />
-      <div className="flex flex-col gap-2 px-4 empty:hidden">
-        {!online && <p role="status" className="mt-2 rounded-md bg-amber-900/60 px-3 py-2 text-sm">{t.offline}</p>}
-        {warnMb !== null && (
-          <div role="alert" className="mt-2 flex items-center gap-3 rounded-md bg-amber-900/60 px-3 py-2 text-sm">
-            <span className="flex-1">{t.memoryWarning(warnMb)}</span>
-            <button
-              type="button"
-              className="h-11 rounded-md border border-amber-300 px-3"
-              onClick={() => {
-                setWarnMb(null);
-                void loadAudio.current();
-              }}
-            >
-              {t.loadAnyway}
-            </button>
-          </div>
-        )}
-        {failed && (
-          <div role="alert" className="mt-2 flex items-center gap-3 rounded-md bg-red-900/60 px-3 py-2 text-sm">
-            <span className="flex-1">{t.error}</span>
-            <button type="button" className="h-11 rounded-md border border-red-300 px-3" onClick={() => void loadAudio.current()}>
-              {t.retry}
-            </button>
-          </div>
-        )}
-        {loading && !failed && <p role="status" className="mt-2 text-sm text-fg-muted">{t.loadingAudio(totalPct)}</p>}
-        {saveFailed && <p role="status" className="mt-2 text-sm text-amber-300">{t.mixNotSaved}</p>}
-        {downloadFailed && <p role="alert" className="mt-2 text-sm text-red-400">{t.downloadFailed}</p>}
-      </div>
+      {loading && !failed && (
+        <div role="progressbar" aria-label={t.loadingAudio(totalPct)} aria-valuenow={totalPct} aria-valuemin={0} aria-valuemax={100} className="h-0.5 shrink-0 bg-surface-3">
+          <div className="h-full bg-accent transition-[width]" style={{ width: `${totalPct}%` }} />
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5 px-2 py-1.5 empty:hidden">{notices}</div>
       <div className="flex min-h-0 flex-1">
-      <Timeline
-        timeline={timeline}
-        durationSec={manifest.durationSec}
-        tracks={manifest.tracks.map((x) => {
-          return {
-            slot: x.slot,
-            name: x.displayName,
-            color: x.color,
-            peaks: peaks[x.slot] ?? null,
-            audible: audible[x.slot] === 1,
-            strip: stripOf(x.slot, 'row'),
-          };
-        })}
-        clickStrip={stripOf('CLICK', 'row')}
-        countStrip={stripOf('COUNT', 'row')}
-        clickAudible={audible.CLICK === 1}
-        playheadRef={playheadRef}
-        widthRef={laneWidth}
-        onSeek={(sec) => engine.seek(sec)}
-        loop={loop}
-        loopOn={loopOn}
-        snap={snap}
-        onLoop={setLoop}
-        laneOverlay={(lane, width) => (
-          <CommentMarkers
-            threads={visibleThreads.filter((th) => th.trackSlot === lane)}
-            width={width}
-            durationSec={manifest.durationSec}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Timeline
             timeline={timeline}
-            members={membersById}
-            selectedId={selectedId}
-            onSelect={selectThread}
+            durationSec={manifest.durationSec}
+            tracks={manifest.tracks.map((x) => ({
+              slot: x.slot,
+              name: x.displayName,
+              color: x.color,
+              peaks: peaks[x.slot] ?? null,
+              audible: audible[x.slot] === 1,
+              strip: stripOf(x.slot, 'header'),
+            }))}
+            clickStrip={stripOf('CLICK', 'header')}
+            countStrip={stripOf('COUNT', 'header')}
+            clickAudible={audible.CLICK === 1}
+            playheadRef={playheadRef}
+            widthRef={laneWidth}
+            followRef={followRef}
+            onSeek={(sec) => engine.seek(sec)}
+            loop={loop}
+            loopOn={loopOn}
+            snap={snap}
+            onToggleSnap={() => setSnap((v) => !v)}
+            onLoop={setLoop}
+            laneOverlay={(lane, width) => (
+              <CommentMarkers
+                threads={visibleThreads.filter((th) => th.trackSlot === lane)}
+                width={width}
+                durationSec={manifest.durationSec}
+                timeline={timeline}
+                members={membersById}
+                selectedId={selectedId}
+                onSelect={selectThread}
+              />
+            )}
+            commentDraft={draft}
+            onCommentDraft={(lane, region) => {
+              setDraft({ lane, region });
+              openPanel();
+            }}
           />
-        )}
-        commentDraft={draft}
-        onCommentDraft={(lane, region) => {
-          setDraft({ lane, region });
-          openPanel();
-        }}
-      />
-      {desktop && <CommentPanel variant="side" {...panelProps} />}
+          {desktop && mixerOpen && (
+            <section aria-label={t.mixer} className="flex h-[340px] shrink-0 flex-col border-t border-line-strong bg-bg shadow-[0_-4px_16px_rgb(0_0_0/0.3)]">
+              <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-surface px-3">
+                <span className="label">{t.mixer}</span>
+                <div className="flex-1">{mixerTools}</div>
+                <button type="button" className="btn-ghost w-8 px-0" aria-label={t.close} title={`${t.close} (X)`} onClick={() => setMixerOpen(false)}>
+                  <Icon name="close" />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-x-auto">{strips}</div>
+            </section>
+          )}
+        </div>
+        {desktop && <CommentPanel variant="side" {...panelProps} />}
       </div>
       {!desktop && (
         <Sheet open={commentsOpen} onClose={() => setCommentsOpen(false)} label={en.comments.title} variant="full">
@@ -651,35 +709,14 @@ export default function SongPlayer({
         </Sheet>
       )}
       <Sheet open={sheet !== null} onClose={() => setSheet(null)} label={sheetName} variant="bottom">
-        {sheet && stripOf(sheet, 'sheet')}
+        {sheet && <div className="flex h-[380px] justify-center overflow-x-auto py-2">{stripOf(sheet, 'strip')}</div>}
       </Sheet>
-      <Sheet open={mixerOpen} onClose={() => setMixerOpen(false)} label={t.mixer} variant="full">
-        <div className="flex gap-1 overflow-x-auto p-2">
-          {channelIds.map((id) => (
-            <div key={id} className="w-40 shrink-0">
-              {stripOf(id, 'sheet')}
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-col gap-2 border-t border-line p-3">
-          <div className="flex items-center gap-1">
-            <span className="text-sm text-fg-muted">{t.master}</span>
-            <Fader label={t.master} db={mix.masterGainDb} allowInfinity={false} defaultDb={0} onChange={(db) => db !== null && onMaster(db)} />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className={btn} aria-pressed={snap} onClick={() => setSnap((v) => !v)}>
-              {t.snap}
-            </button>
-            <LoopBars className="flex" timeline={timeline} durationSec={manifest.durationSec} region={loop} onApply={(r) => setLoop(r)} />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <CountBars className="flex" countBars={mix.count.bars} onCountBars={(bars) => onCount({ bars })} />
-            <button type="button" className={`${btn} ml-auto`} onClick={resetMix}>
-              {t.resetMix}
-            </button>
-          </div>
-        </div>
-      </Sheet>
+      {!desktop && (
+        <Sheet open={mixerOpen} onClose={() => setMixerOpen(false)} label={t.mixer} variant="full">
+          <div className="border-b border-line p-3">{mixerTools}</div>
+          <div className="h-[min(520px,70dvh)] overflow-x-auto">{strips}</div>
+        </Sheet>
+      )}
       <MixDialog
         open={mixOpen}
         onClose={() => setMixOpen(false)}

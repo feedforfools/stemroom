@@ -26,7 +26,7 @@ export default function CommentTextarea({
         maxLength={MAX}
         value={value}
         disabled={disabled}
-        className="w-full rounded-md border border-line-strong bg-bg p-2 text-sm"
+        className="field h-auto w-full py-2 leading-snug"
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -35,7 +35,7 @@ export default function CommentTextarea({
           }
         }}
       />
-      {value.length > COUNTER_FROM && <span className="self-end text-xs text-fg-muted">{t.counter(value.length)}</span>}
+      {value.length > COUNTER_FROM && <span className="self-end font-mono text-[11px] text-fg-muted tabular-nums">{t.counter(value.length)}</span>}
     </div>
   );
 }

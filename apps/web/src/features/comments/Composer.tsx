@@ -4,7 +4,6 @@ import { useState } from 'react';
 import type { CommentTrackSlot } from '@stemroom/shared';
 import type { TempoTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
-import { btn } from '../player/Transport.tsx';
 import CommentTextarea from './CommentTextarea.tsx';
 import { rangeText } from './logic.ts';
 import type { Region } from './logic.ts';
@@ -44,16 +43,17 @@ export default function Composer({
   return (
     <form
       aria-label={t.composerTitle}
-      className="flex flex-col gap-2 border-b border-line p-3"
+      className="panel m-2 flex flex-col gap-2 p-3"
       onSubmit={(e) => {
         e.preventDefault();
         void post();
       }}
     >
-      <label className="flex items-center gap-2 text-sm">
+      <h3 className="label">{t.composerTitle}</h3>
+      <label className="flex items-center gap-2 text-[13px]">
         <span className="text-fg-muted">{t.laneLabel}</span>
         <select
-          className="h-11 min-w-0 flex-1 rounded-md border border-line-strong bg-bg px-2"
+          className="field min-w-0 flex-1"
           value={draft.lane ?? ''}
           onChange={(e) => onLane((e.target.value || null) as CommentTrackSlot | null)}
         >
@@ -66,16 +66,16 @@ export default function Composer({
           <option value="CLICK">{en.player.clickName}</option>
         </select>
       </label>
-      <p className="text-sm tabular-nums">
+      <p className="font-mono text-[12px] text-fg-muted tabular-nums">
         <span className="text-fg-muted">{t.rangeLabel}</span> {rangeText(timeline, draft.region)}
       </p>
       <CommentTextarea value={body} onChange={setBody} onSubmit={() => void post()} label={t.bodyLabel} disabled={busy} />
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" className={btn} disabled={!canPost}>
+        <button type="submit" className="btn-primary" disabled={!canPost}>
           {t.post}
         </button>
-        <button type="button" className={btn} onClick={onCancel}>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
           {t.cancel}
         </button>
       </div>

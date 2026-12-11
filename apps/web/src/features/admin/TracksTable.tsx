@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { en } from '@/i18n/en';
 import type { AdminTrack } from '@/server/admin';
 import { formatBytes, formatDate, formatTrackDuration, moveItem, toNumber, zodMessage } from './logic.ts';
-import { btn, errorText, field, type Note, NoteView, primary } from './ui.tsx';
+import Icon from '../ui/Icon.tsx';
+import { btn, colorInput, errorText, field, type Note, NoteView, primary } from './ui.tsx';
 import { useWrite } from './useWrite.ts';
 
 const t = en.admin.tracks;
@@ -63,11 +64,11 @@ function TrackRow({
     <tr className="border-t border-line">
       <td className="p-2">
         <div className="flex gap-1">
-          <button type="button" className={btn} aria-label={t.moveUp(who)} disabled={moving || position === 0} onClick={() => onMove(-1)}>
-            {'↑'}
+          <button type="button" className="btn-icon" aria-label={t.moveUp(who)} disabled={moving || position === 0} onClick={() => onMove(-1)}>
+            <Icon name="chevronRight" className="-rotate-90" />
           </button>
-          <button type="button" className={btn} aria-label={t.moveDown(who)} disabled={moving || position === count - 1} onClick={() => onMove(1)}>
-            {'↓'}
+          <button type="button" className="btn-icon" aria-label={t.moveDown(who)} disabled={moving || position === count - 1} onClick={() => onMove(1)}>
+            <Icon name="chevronRight" className="rotate-90" />
           </button>
         </div>
       </td>
@@ -89,7 +90,7 @@ function TrackRow({
           aria-label={t.colorLabel(who)}
           value={color}
           onChange={(e) => clear(setColor)(e.target.value)}
-          className="h-11 w-14 rounded-md border border-line-strong bg-surface p-1"
+          className={colorInput}
         />
       </td>
       <td className="p-2">
@@ -116,16 +117,16 @@ function TrackRow({
           className={`${field} w-24`}
         />
       </td>
-      <td className="whitespace-nowrap p-2 text-fg-muted">{formatBytes(saved.bytes)}</td>
-      <td className="p-2 text-fg-muted">{saved.channels}</td>
-      <td className="whitespace-nowrap p-2 text-fg-muted">{formatTrackDuration(saved.durationSec)}</td>
-      <td className="whitespace-nowrap p-2 text-fg-muted">{formatDate(saved.importedAt)}</td>
-      <td className="p-2 font-mono text-fg-muted">
+      <td className="p-2 font-mono text-[11px] whitespace-nowrap text-fg-muted tabular-nums">{formatBytes(saved.bytes)}</td>
+      <td className="p-2 font-mono text-[11px] text-fg-muted tabular-nums">{saved.channels}</td>
+      <td className="p-2 font-mono text-[11px] whitespace-nowrap text-fg-muted tabular-nums">{formatTrackDuration(saved.durationSec)}</td>
+      <td className="p-2 font-mono text-[11px] whitespace-nowrap text-fg-muted tabular-nums">{formatDate(saved.importedAt)}</td>
+      <td className="p-2 font-mono text-[11px] text-fg-muted">
         <span title={saved.contentHash}>{saved.contentHash.slice(0, 12)}</span>
       </td>
       <td className="p-2">
         <div className="flex items-center gap-2">
-          <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={primary}>
+          <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={dirty ? primary : btn}>
             {en.admin.save}
           </button>
           <NoteView note={note} />
@@ -165,8 +166,8 @@ export default function TracksTable({ tracks }: { tracks: AdminTrack[] }) {
   }
 
   return (
-    <section aria-labelledby="tracks-h" className="flex flex-col gap-2">
-      <h2 id="tracks-h" className="text-lg font-semibold">
+    <section aria-labelledby="tracks-h" className="panel flex flex-col gap-2 p-4">
+      <h2 id="tracks-h" className="text-[15px] font-semibold">
         {t.title}
       </h2>
       {error && (
@@ -175,18 +176,18 @@ export default function TracksTable({ tracks }: { tracks: AdminTrack[] }) {
         </p>
       )}
       {list.length === 0 ? (
-        <p className="text-fg-muted">{t.empty}</p>
+        <p className="text-[13px] text-fg-muted">{t.empty}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-fg-muted">
+          <table className="w-full text-left text-[13px]">
+            <thead>
               <tr>
                 {[t.order, t.name, t.role, t.color, t.gain, t.pan, t.size, t.channels, t.duration, t.imported, t.hash].map((h) => (
-                  <th key={h} className="p-2 font-medium">
+                  <th key={h} className="label px-2 py-2 text-left">
                     {h}
                   </th>
                 ))}
-                <th className="p-2">
+                <th className="px-2 py-2">
                   <span className="sr-only">{en.admin.save}</span>
                 </th>
               </tr>

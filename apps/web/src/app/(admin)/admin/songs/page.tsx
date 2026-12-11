@@ -10,8 +10,8 @@ export default async function SongsPage() {
   // Re-keyed on the server order and archive flags, so router.refresh() after (un)archiving resets the list.
   const key = [...active, ...archived].map((s) => `${s.id}:${s.isArchived}`).join();
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
-      <h1 className="text-2xl font-semibold">{en.admin.songsPage.title}</h1>
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-6">
+      <h1 className="text-[20px] font-semibold tracking-tight">{en.admin.songsPage.title}</h1>
       <SongsList key={key} active={active} archived={archived} />
     </main>
   );
