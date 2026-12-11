@@ -40,4 +40,4 @@ export interface Engine {
 }
 
 export { createEngine } from './engine';
-export { estimateDecodedBytes } from './pure';
+export { bestLag, estimateDecodedBytes } from './pure';

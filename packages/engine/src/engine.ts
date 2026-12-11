@@ -2,6 +2,7 @@ import type { MixStateV1 } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import type { TempoTimeline } from '@stemroom/tempo';
 import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput } from './index';
+import { loadAudioBytes } from './cache';
 import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure';
 
 type Loop = { startSec: number; endSec: number };
@@ -46,6 +47,8 @@ class EngineImpl implements Engine {
   private accentsOnly = false;
   private countVoices: Map<number, Float32Array> | null = null;
   private countOpts = { enabled: true, bars: 1 as 1 | 2 };
+  private masterDb = 0;
+  private persistRequested = false;
 
   private offset = 0; // stored position (song sec) while not running
   private anchorOffset = 0;
@@ -111,9 +114,17 @@ class EngineImpl implements Engine {
     this.setState('loading');
     try {
       const ctx = this.getCtx();
+      if (!this.persistRequested) {
+        this.persistRequested = true;
+        void navigator.storage?.persist?.(); // EN-15
+      }
       const decoded = new Map<string, AudioBuffer>();
+      const keep = new Set(input.tracks.map((t) => t.objectKey));
       await pool(input.tracks, this.opts.maxParallelDecodes ?? 4, async (t) => {
-        const bytes = await this.fetchBytes(t.url, t.slot, t.bytes);
+        const progress = (loadedBytes: number, fromCache: boolean) =>
+          this.emit('loadprogress', { slot: t.slot, loadedBytes, totalBytes: t.bytes, fromCache });
+        const { bytes, fromCache } = await loadAudioBytes(t.objectKey, t.url, (n) => progress(n, false), keep);
+        progress(bytes.byteLength, fromCache);
         const buf = await ctx.decodeAudioData(bytes);
         if (id !== this.loadId) return;
         decoded.set(t.slot, buf);
@@ -140,28 +151,6 @@ class EngineImpl implements Engine {
       }
       throw err;
     }
-  }
-
-  private async fetchBytes(url: string, slot: string, totalBytes: number): Promise<ArrayBuffer> {
-    const res = await fetch(url);
-    if (!res.ok || !res.body) throw new Error(`fetch ${slot} failed: ${res.status}`);
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let loadedBytes = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      loadedBytes += value.length;
-      this.emit('loadprogress', { slot, loadedBytes, totalBytes });
-    }
-    const out = new Uint8Array(loadedBytes);
-    let at = 0;
-    for (const c of chunks) {
-      out.set(c, at);
-      at += c.length;
-    }
-    return out.buffer;
   }
 
   private async loadCountVoices() {
@@ -434,6 +423,7 @@ class EngineImpl implements Engine {
   }
 
   setMaster(gainDb: number): void {
+    this.masterDb = gainDb;
     if (this.master) this.ramp(this.master.gain, dbToGain(gainDb));
   }
 
@@ -488,8 +478,73 @@ class EngineImpl implements Engine {
     return out;
   }
 
-  renderMix(): Promise<Blob> {
-    throw new Error('not implemented (M3b)');
+  // EN-19, EN-20, DL-2, DL-3
+  async renderMix(o: {
+    includeClick: boolean;
+    range?: { startSec: number; endSec: number };
+    signal?: AbortSignal;
+    onProgress?: (f: number) => void;
+  }): Promise<Blob> {
+    if (this.chans.size === 0) throw new Error('renderMix: no song loaded');
+    const { signal, onProgress } = o;
+    const abortError = () => new DOMException('Aborted', 'AbortError');
+    if (signal?.aborted) throw abortError();
+
+    const start = Math.min(this.durationSec, Math.max(0, o.range?.startSec ?? 0));
+    const end = Math.min(this.durationSec, Math.max(start, o.range?.endSec ?? this.durationSec));
+    const duration = end - start;
+    const offline = new OfflineAudioContext(2, Math.round(duration * 44100), 44100);
+
+    const master = offline.createGain();
+    master.gain.value = dbToGain(this.masterDb);
+    master.connect(offline.destination);
+    const params: Partial<Record<ChannelId, ChannelParams>> = {};
+    for (const c of this.chans.values()) params[c.id] = c.params;
+    const g = gates(params);
+    for (const c of this.chans.values()) {
+      if (c.id === 'COUNT' || !c.buffer || (c.id === 'CLICK' && !o.includeClick)) continue;
+      const fader = offline.createGain();
+      fader.gain.value = dbToGain(c.params.gainDb);
+      const gate = offline.createGain();
+      gate.gain.value = g[c.id] ?? 1;
+      const pan = offline.createStereoPanner();
+      pan.pan.value = c.params.pan;
+      fader.connect(gate).connect(pan).connect(master);
+      const src = offline.createBufferSource();
+      src.buffer = c.buffer;
+      src.connect(fader);
+      src.start(0, start, duration);
+    }
+
+    if (typeof offline.suspend === 'function') {
+      for (let t = 10; t < duration; t += 10) {
+        void offline.suspend(t).then(() => {
+          onProgress?.(t / duration);
+          return offline.resume();
+        });
+      }
+    }
+    const rendered = await offline.startRendering();
+    if (signal?.aborted) throw abortError();
+
+    const channels = [rendered.getChannelData(0).slice(), rendered.getChannelData(1).slice()];
+    const worker = new Worker(new URL('./wav.worker.ts', import.meta.url), { type: 'module' });
+    let onAbort: (() => void) | undefined;
+    try {
+      const wav = await new Promise<ArrayBuffer>((resolve, reject) => {
+        onAbort = () => reject(abortError());
+        signal?.addEventListener('abort', onAbort);
+        worker.onmessage = (e: MessageEvent<ArrayBuffer>) => resolve(e.data);
+        worker.onerror = (e) => reject(new Error(e.message || 'wav worker failed'));
+        worker.postMessage({ channels, sampleRate: 44100 }, channels.map((c) => c.buffer));
+      });
+      if (signal?.aborted) throw abortError();
+      onProgress?.(1);
+      return new Blob([wav], { type: 'audio/wav' });
+    } finally {
+      if (onAbort) signal?.removeEventListener('abort', onAbort);
+      worker.terminate();
+    }
   }
 }
 

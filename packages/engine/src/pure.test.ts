@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { TempoMap } from '@stemroom/shared';
 import { createTimeline, midiToTempoMap } from '@stemroom/tempo';
 import type { ChannelId, ChannelParams } from './index';
-import { countPlan, dbToGain, estimateDecodedBytes, foldPosition, gates, renderClick, renderCount } from './pure';
+import { bestLag, countPlan, dbToGain, estimateDecodedBytes, foldPosition, gates, renderClick, renderCount } from './pure';
 
 const dir = fileURLToPath(new URL('../../../fixtures/out/fixture-song/', import.meta.url));
 const fixtureMap = midiToTempoMap(new Uint8Array(readFileSync(dir + 'tempo.mid')), 30);
@@ -139,5 +139,21 @@ describe('memory', () => {
       { slot: 'KEYS' as const, channels: 2 as const, durationSec: 60, ...t },
     ];
     expect(estimateDecodedBytes({ tracks, durationSec: 60 })).toBe((60 * 1 + 60 * 2 + 60 * 1) * 44100 * 4);
+  });
+});
+
+describe('SP-1', () => {
+  it('SP-1 bestLag', () => {
+    let seed = 12345;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1;
+    const ref = Float32Array.from({ length: 4000 }, rand);
+    const shift = (n: number) => {
+      const out = new Float32Array(ref.length);
+      for (let i = 0; i < ref.length; i++) out[i] = ref[i - n] ?? 0;
+      return out;
+    };
+    expect(bestLag(ref, shift(37), 100)).toBe(37);
+    expect(bestLag(ref, shift(-12), 100)).toBe(-12);
+    expect(bestLag(ref, shift(0), 100)).toBe(0);
   });
 });

@@ -89,3 +89,21 @@ export function estimateDecodedBytes(input: Pick<LoadInput, 'tracks' | 'duration
   const tracks = input.tracks.reduce((sum, t) => sum + t.durationSec * t.channels * 44100 * 4, 0);
   return tracks + input.durationSec * 1 * 44100 * 4;
 }
+
+// SP-1: integer lag L in [-maxLag, maxLag] maximizing sum(reference[i] * signal[i + L]).
+// Positive lag = the signal is late relative to the reference.
+export function bestLag(reference: Float32Array, signal: Float32Array, maxLag: number): number {
+  let best = 0;
+  let bestScore = -Infinity;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    const from = Math.max(0, -lag);
+    const to = Math.min(reference.length, signal.length - lag);
+    let score = 0;
+    for (let i = from; i < to; i++) score += (reference[i] as number) * (signal[i + lag] as number);
+    if (score > bestScore) {
+      bestScore = score;
+      best = lag;
+    }
+  }
+  return best;
+}

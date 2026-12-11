@@ -3,8 +3,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createTimeline } from '@stemroom/tempo';
-import { createEngine } from '@stemroom/engine';
+import { bestLag, createEngine } from '@stemroom/engine';
 import type { ChannelId, Engine, EngineState, LoadInput } from '@stemroom/engine';
+import { runSelfTest } from './selftest';
+import type { Check } from './selftest';
 
 declare global {
   interface Window {
@@ -15,10 +17,46 @@ declare global {
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 const dbOf = (v: number) => (v <= -61 ? null : v);
 
+// SP-1: compare the decoded AAC stem against its lossless source (plan section 7).
+async function measureAacOffset(): Promise<string> {
+  const ctx = new AudioContext({ sampleRate: 44100 });
+  try {
+    const decode = async (url: string) => ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    const m4a = await decode('/dev/fixture/DRUMS.m4a');
+    const wav = await decode('/dev/fixture/DRUMS.wav');
+    const wavCh = wav.getChannelData(0);
+    const m4aCh = m4a.getChannelData(0);
+    // Reference: WAV 0.5 s..1.5 s. The m4a segment starts MARGIN samples earlier and ends MARGIN later,
+    // so signal[i + L] = m4a[22050 - MARGIN + i + L] and the real offset is lag = L - MARGIN.
+    // Search L in [-2 * MARGIN, 2 * MARGIN] (lag in about [-6144, 2048]; positive = m4a late).
+    const MARGIN = 2048;
+    const from = 22050;
+    const to = 66150;
+    const L = bestLag(wavCh.subarray(from, to), m4aCh.subarray(from - MARGIN, to + MARGIN), 2 * MARGIN);
+    const lag = L - MARGIN;
+    return [
+      `decoded frames: m4a ${m4a.length}, wav ${wav.length}`,
+      `lag: ${lag} samples = ${((lag / 44100) * 1000).toFixed(3)} ms (positive = m4a late vs source)`,
+      `AudioContext sampleRate: ${ctx.sampleRate}`,
+      `userAgent: ${navigator.userAgent}`,
+    ].join('\n');
+  } finally {
+    void ctx.close();
+  }
+}
+
 export default function EngineLab({ input }: { input: LoadInput }) {
   const [eng] = useState(() => createEngine());
   const [state, setState] = useState<EngineState>('idle');
   const [progress, setProgress] = useState<Record<string, string>>({});
+  const [cached, setCached] = useState<Record<string, boolean>>({});
+  const [sp1, setSp1] = useState('');
+  const [checks, setChecks] = useState<Check[] | null>(null);
+  const [includeClick, setIncludeClick] = useState(true);
+  const [dlRange, setDlRange] = useState<'song' | 'loop'>('song');
+  const [dlProgress, setDlProgress] = useState<number | null>(null);
+  const [dlMsg, setDlMsg] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
   const [loopStart, setLoopStart] = useState(5);
   const [loopEnd, setLoopEnd] = useState(7);
   const [loopOn, setLoopOn] = useState(false);
@@ -40,7 +78,13 @@ export default function EngineLab({ input }: { input: LoadInput }) {
     const offs = [
       e.on('state', (s) => setState(s as EngineState)),
       e.on('loadprogress', (p) => {
-        const { slot, loadedBytes, totalBytes } = p as { slot: string; loadedBytes: number; totalBytes: number };
+        const { slot, loadedBytes, totalBytes, fromCache } = p as {
+          slot: string;
+          loadedBytes: number;
+          totalBytes: number;
+          fromCache: boolean;
+        };
+        setCached((o) => ({ ...o, [slot]: fromCache }));
         setProgress((o) => ({ ...o, [slot]: `${Math.round((loadedBytes / totalBytes) * 100)}%` }));
       }),
       e.on('trackready', (p) => setProgress((o) => ({ ...o, [(p as { slot: string }).slot]: 'ready' }))),
@@ -83,6 +127,28 @@ export default function EngineLab({ input }: { input: LoadInput }) {
     const tl = timeline.current;
     engine().setLoop({ startSec: tl.barStartSec(start), endSec: tl.barStartSec(end) });
   };
+  const download = async () => {
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setDlProgress(0);
+    setDlMsg('');
+    try {
+      const tl = timeline.current;
+      const range = dlRange === 'loop' ? { startSec: tl.barStartSec(loopStart), endSec: tl.barStartSec(loopEnd) } : undefined;
+      const blob = await engine().renderMix({ includeClick, range, signal: ac.signal, onProgress: setDlProgress });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Fixture Song - Dev mix.wav';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setDlMsg(`done, ${blob.size} bytes`);
+    } catch (err) {
+      setDlMsg(err instanceof DOMException && err.name === 'AbortError' ? 'cancelled' : String(err));
+    } finally {
+      setDlProgress(null);
+    }
+  };
   const btn = 'rounded bg-zinc-700 px-3 py-1 hover:bg-zinc-600';
   const num = 'w-16 rounded bg-zinc-800 px-1';
 
@@ -93,7 +159,7 @@ export default function EngineLab({ input }: { input: LoadInput }) {
         <button className={btn} onClick={() => void engine().load(input).catch(console.error)}>Load</button>
         <span>state: {state}</span>
         {input.tracks.map((t) => (
-          <span key={t.slot}>{t.slot}: {progress[t.slot] ?? '-'}</span>
+          <span key={t.slot}>{t.slot}: {progress[t.slot] ?? '-'}{cached[t.slot] === undefined ? '' : cached[t.slot] ? ' (cache)' : ' (network)'}</span>
         ))}
       </section>
       <section className="flex items-center gap-3">
@@ -164,6 +230,35 @@ export default function EngineLab({ input }: { input: LoadInput }) {
             timeline.current = createTimeline(input.tempoMap, sec);
             engine().setClickOptions({ tempoOffsetSec: sec });
           }} /></label>
+      </section>
+      <section className="space-y-2">
+        <h2>Download mix</h2>
+        <div className="flex items-center gap-3">
+          <label><input type="checkbox" checked={includeClick} onChange={(e) => setIncludeClick(e.target.checked)} /> Include click</label>
+          <select className="bg-zinc-800" value={dlRange} onChange={(e) => setDlRange(e.target.value as 'song' | 'loop')}>
+            <option value="song">Whole song</option>
+            <option value="loop" disabled={!loopOn}>Loop region</option>
+          </select>
+          <button className={btn} disabled={dlProgress !== null || state === 'idle'} onClick={() => void download()}>Download</button>
+          <button className={btn} disabled={dlProgress === null} onClick={() => abortRef.current?.abort()}>Cancel</button>
+          <progress value={dlProgress ?? 0} max={1} className="w-40" />
+          <span>{dlMsg}</span>
+        </div>
+      </section>
+      <section className="space-y-2">
+        <div className="flex items-center gap-3">
+          <button className={btn} onClick={() => { setSp1('measuring...'); measureAacOffset().then(setSp1, (e) => setSp1(String(e))); }}>
+            Measure AAC offset (SP-1)
+          </button>
+          <button className={btn} disabled={state !== 'ready' && state !== 'paused'} onClick={() => {
+            setChecks(null);
+            runSelfTest(engine(), channels).then(setChecks, (e) => setChecks([{ id: 'self-test', pass: false, detail: String(e) }]));
+          }}>Run self-test</button>
+        </div>
+        <pre>{sp1}</pre>
+        {checks?.map((c) => (
+          <div key={c.id} className={c.pass ? 'text-green-400' : 'text-red-400'}>{c.pass ? 'PASS' : 'FAIL'} {c.id}: {c.detail}</div>
+        ))}
       </section>
     </main>
   );
