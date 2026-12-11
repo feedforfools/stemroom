@@ -1,0 +1,10 @@
+slug: fixture-song
+title: Fixture Song
+artist: Stemroom
+key: C
+tempoMidi: tempo.mid
+tracks:
+  LV:    { file: LV.wav,    name: Lead vocal, role: vocals, channels: mono }
+  KEYS:  { file: KEYS.wav,  name: Keys,       role: keys }
+  BASS:  { file: BASS.wav,  name: Bass,       role: bass, channels: auto }
+  DRUMS: { file: DRUMS.wav, name: Drums,      role: drums }

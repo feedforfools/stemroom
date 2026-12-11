@@ -2,7 +2,8 @@ node_modules
 .next
 .env*
 !.env.example
-fixtures/out/
+fixtures/out/**/*.wav
+fixtures/out/**/*.m4a
 coverage
 *.tsbuildinfo
 next-env.d.ts
