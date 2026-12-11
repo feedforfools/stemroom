@@ -1,0 +1,498 @@
+import type { MixStateV1 } from '@stemroom/shared';
+import { createTimeline } from '@stemroom/tempo';
+import type { TempoTimeline } from '@stemroom/tempo';
+import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput } from './index';
+import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure';
+
+type Loop = { startSec: number; endSec: number };
+type Chan = {
+  id: ChannelId;
+  fader: GainNode;
+  gate: GainNode;
+  pan: StereoPannerNode;
+  analyser: AnalyserNode;
+  levels: Float32Array<ArrayBuffer>;
+  buffer: AudioBuffer | null; // null for COUNT (rendered per start)
+  source: AudioBufferSourceNode | null;
+  params: ChannelParams;
+};
+type EngineEvent = Parameters<Engine['on']>[0];
+type NavigatorWithAudioSession = Navigator & { audioSession?: { type: string } };
+
+const START_DELAY = 0.05; // EN-4
+const RAMP = 0.01; // EN-2
+
+// Runs fn over items with at most `limit` in flight.
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++] as T);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+class EngineImpl implements Engine {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private state: EngineState = 'idle';
+  private listeners = new Map<EngineEvent, Set<(payload: unknown) => void>>();
+  private loadId = 0;
+
+  private chans = new Map<ChannelId, Chan>();
+  private durationSec = 0;
+  private tempoMap: LoadInput['tempoMap'] | null = null;
+  private tempoOffsetSec = 0;
+  private timeline: TempoTimeline | null = null;
+  private accentsOnly = false;
+  private countVoices: Map<number, Float32Array> | null = null;
+  private countOpts = { enabled: true, bars: 1 as 1 | 2 };
+
+  private offset = 0; // stored position (song sec) while not running
+  private anchorOffset = 0;
+  private anchorCtxTime = 0;
+  private loop: Loop | null = null;
+  private loopEnabled = false;
+  private generation = 0;
+  private countSource: AudioBufferSourceNode | null = null;
+  private countTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private opts: { sampleRate?: number; maxParallelDecodes?: number }) {}
+
+  // ---- events ----
+  on(e: EngineEvent, cb: (payload: unknown) => void) {
+    let set = this.listeners.get(e);
+    if (!set) this.listeners.set(e, (set = new Set()));
+    set.add(cb);
+    return () => void set.delete(cb);
+  }
+  private emit(e: EngineEvent, payload?: unknown) {
+    for (const cb of this.listeners.get(e) ?? []) cb(payload);
+  }
+  private setState(s: EngineState) {
+    if (this.state === s) return;
+    this.state = s;
+    this.emit('state', s);
+  }
+  getState() {
+    return this.state;
+  }
+
+  // ---- context ----
+  private getCtx(): AudioContext {
+    if (this.ctx) return this.ctx;
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioContext({ sampleRate: this.opts.sampleRate ?? 44100, latencyHint: 'playback' });
+    } catch {
+      ctx = new AudioContext({ latencyHint: 'playback' });
+    }
+    const master = ctx.createGain();
+    master.connect(ctx.destination);
+    // EN-11
+    ctx.onstatechange = () => {
+      const s: string = ctx.state;
+      if ((s === 'suspended' || s === 'interrupted') && (this.state === 'counting' || this.state === 'playing')) this.pause();
+    };
+    this.ctx = ctx;
+    this.master = master;
+    return ctx;
+  }
+  private now() {
+    return (this.ctx as AudioContext).currentTime;
+  }
+  private ramp(p: AudioParam, v: number) {
+    p.setTargetAtTime(v, this.now(), RAMP);
+  }
+
+  // ---- load ----
+  async load(input: LoadInput): Promise<void> {
+    if (this.state !== 'idle') this.unload();
+    const id = ++this.loadId;
+    this.setState('loading');
+    try {
+      const ctx = this.getCtx();
+      const decoded = new Map<string, AudioBuffer>();
+      await pool(input.tracks, this.opts.maxParallelDecodes ?? 4, async (t) => {
+        const bytes = await this.fetchBytes(t.url, t.slot, t.bytes);
+        const buf = await ctx.decodeAudioData(bytes);
+        if (id !== this.loadId) return;
+        decoded.set(t.slot, buf);
+        this.emit('trackready', { slot: t.slot });
+      });
+      if (id !== this.loadId) return;
+
+      this.durationSec = input.durationSec;
+      this.tempoMap = input.tempoMap;
+      this.tempoOffsetSec = input.tempoOffsetSec;
+      this.timeline = createTimeline(input.tempoMap, input.tempoOffsetSec);
+      for (const t of input.tracks) this.addChannel(t.slot, decoded.get(t.slot) ?? null);
+      this.addChannel('CLICK', this.renderClickBuffer());
+      this.addChannel('COUNT', null);
+
+      this.countVoices ??= await this.loadCountVoices();
+      if (id !== this.loadId) return;
+      this.offset = 0;
+      this.setState('ready');
+    } catch (err) {
+      if (id === this.loadId) {
+        this.setState('error');
+        this.emit('error', err);
+      }
+      throw err;
+    }
+  }
+
+  private async fetchBytes(url: string, slot: string, totalBytes: number): Promise<ArrayBuffer> {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) throw new Error(`fetch ${slot} failed: ${res.status}`);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loadedBytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loadedBytes += value.length;
+      this.emit('loadprogress', { slot, loadedBytes, totalBytes });
+    }
+    const out = new Uint8Array(loadedBytes);
+    let at = 0;
+    for (const c of chunks) {
+      out.set(c, at);
+      at += c.length;
+    }
+    return out.buffer;
+  }
+
+  private async loadCountVoices() {
+    const ctx = this.getCtx();
+    const voices = new Map<number, Float32Array>();
+    await Promise.all(
+      Array.from({ length: 12 }, (_, i) => i + 1).map(async (n) => {
+        try {
+          const res = await fetch(`/count/${n}.m4a`);
+          if (!res.ok) return;
+          voices.set(n, (await ctx.decodeAudioData(await res.arrayBuffer())).getChannelData(0));
+        } catch {
+          // a missing or undecodable voice falls back to the click accent
+        }
+      }),
+    );
+    return voices;
+  }
+
+  private addChannel(id: ChannelId, buffer: AudioBuffer | null) {
+    const ctx = this.getCtx();
+    const fader = ctx.createGain();
+    const gate = ctx.createGain();
+    const pan = ctx.createStereoPanner();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    fader.connect(gate).connect(pan).connect(analyser).connect(this.master as GainNode);
+    this.chans.set(id, {
+      id,
+      fader,
+      gate,
+      pan,
+      analyser,
+      levels: new Float32Array(analyser.fftSize),
+      buffer,
+      source: null,
+      params: { gainDb: 0, pan: 0, mute: false, solo: false },
+    });
+  }
+
+  private renderClickBuffer(): AudioBuffer {
+    const ctx = this.getCtx();
+    const frames = Math.round(this.durationSec * ctx.sampleRate);
+    const beats = (this.timeline as TempoTimeline).beatsBetween(0, this.durationSec);
+    const buf = ctx.createBuffer(1, frames, ctx.sampleRate);
+    buf.copyToChannel(renderClick(beats, frames, ctx.sampleRate, this.accentsOnly), 0);
+    return buf;
+  }
+
+  unload(): void {
+    this.loadId++;
+    this.stopSources();
+    for (const c of this.chans.values()) {
+      for (const n of [c.fader, c.gate, c.pan, c.analyser]) n.disconnect();
+    }
+    this.chans.clear();
+    this.timeline = null;
+    this.tempoMap = null;
+    this.offset = 0;
+    this.setState('idle');
+  }
+
+  // ---- sources ----
+  private activeLoop(): Loop | null {
+    return this.loopEnabled ? this.loop : null;
+  }
+
+  // New source for a channel, wired and loop-configured; not started yet.
+  private makeSource(c: Chan, buffer: AudioBuffer): AudioBufferSourceNode {
+    const src = (this.ctx as AudioContext).createBufferSource();
+    src.buffer = buffer;
+    src.connect(c.fader);
+    this.configureLoop(src);
+    return src;
+  }
+
+  private configureLoop(src: AudioBufferSourceNode) {
+    const loop = this.activeLoop();
+    if (loop) {
+      src.loopStart = loop.startSec;
+      src.loopEnd = loop.endSec;
+    }
+    src.loop = loop !== null;
+  }
+
+  private startSource(c: Chan, when: number, offset: number) {
+    if (!c.buffer) return;
+    const src = this.makeSource(c, c.buffer);
+    if (c.id === 'CLICK') {
+      const gen = this.generation;
+      src.onended = () => this.onSongEnded(gen);
+    }
+    src.start(when, offset);
+    c.source = src;
+  }
+
+  private startSongSources(when: number, offset: number) {
+    this.generation++;
+    for (const c of this.chans.values()) this.startSource(c, when, offset);
+    this.anchorOffset = offset;
+    this.anchorCtxTime = when;
+  }
+
+  private stopSource(src: AudioBufferSourceNode | null) {
+    if (!src) return;
+    src.onended = null;
+    try {
+      src.stop();
+    } catch {
+      // already stopped
+    }
+    src.disconnect();
+  }
+
+  private stopSources() {
+    this.generation++;
+    if (this.countTimer) clearTimeout(this.countTimer);
+    this.countTimer = null;
+    this.stopSource(this.countSource);
+    this.countSource = null;
+    for (const c of this.chans.values()) {
+      this.stopSource(c.source);
+      c.source = null;
+    }
+  }
+
+  // EN-9
+  private onSongEnded(gen: number) {
+    if (gen !== this.generation || this.state !== 'playing' || this.activeLoop()) return;
+    this.stopSources();
+    this.offset = this.durationSec;
+    this.setState('paused');
+    this.emit('ended');
+  }
+
+  // ---- transport ----
+  private running() {
+    return this.state === 'playing' || this.state === 'counting';
+  }
+
+  private rawPositionAt(ctxTime: number) {
+    return foldPosition(this.anchorOffset + Math.max(0, ctxTime - this.anchorCtxTime), this.activeLoop());
+  }
+
+  async play(): Promise<void> {
+    if (this.state !== 'ready' && this.state !== 'paused') return;
+    const ctx = this.getCtx();
+    const nav = navigator as NavigatorWithAudioSession;
+    if (nav.audioSession) nav.audioSession.type = 'playback'; // EN-10
+    await ctx.resume();
+    if (this.state !== 'ready' && this.state !== 'paused') return;
+
+    let position = this.offset >= this.durationSec ? 0 : this.offset;
+    const loop = this.activeLoop();
+    if (loop && (position < loop.startSec || position >= loop.endSec)) position = loop.startSec;
+
+    const t0 = ctx.currentTime + START_DELAY;
+    if (this.countOpts.enabled && this.timeline) {
+      const plan = countPlan(this.timeline, position, this.countOpts.bars);
+      const tSong = t0 + plan.countDurSec;
+      const countChan = this.chans.get('COUNT') as Chan;
+      const buf = ctx.createBuffer(1, Math.round(plan.countDurSec * ctx.sampleRate), ctx.sampleRate);
+      buf.copyToChannel(renderCount(plan, ctx.sampleRate, this.countVoices ?? new Map()), 0);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(countChan.fader);
+      src.start(t0);
+      this.countSource = src;
+      this.startSongSources(tSong, plan.songStartSec);
+      this.setState('counting');
+      const gen = this.generation;
+      this.countTimer = setTimeout(() => {
+        if (gen === this.generation && this.state === 'counting') this.setState('playing');
+      }, (tSong - ctx.currentTime) * 1000);
+    } else {
+      this.startSongSources(t0, position);
+      this.setState('playing');
+    }
+  }
+
+  getPosition(): number {
+    if (!this.running() || !this.ctx) return this.offset;
+    const latency = this.ctx.outputLatency || 0;
+    return Math.min(this.durationSec, Math.max(0, this.rawPositionAt(this.ctx.currentTime) - latency));
+  }
+
+  private positionNoLatency() {
+    return this.running() && this.ctx ? this.rawPositionAt(this.ctx.currentTime) : this.offset;
+  }
+
+  pause(): void {
+    if (!this.running()) return;
+    const pos = Math.min(this.durationSec, this.positionNoLatency());
+    this.stopSources();
+    this.offset = pos;
+    this.setState('paused');
+  }
+
+  stop(): void {
+    this.pause();
+    if (this.state === 'idle' || this.state === 'loading' || this.state === 'error') return;
+    this.offset = this.activeLoop()?.startSec ?? 0;
+  }
+
+  seek(sec: number): void {
+    const to = Math.min(this.durationSec, Math.max(0, sec));
+    if (!this.running()) {
+      this.offset = to;
+      return;
+    }
+    this.stopSources();
+    this.startSongSources(this.now() + START_DELAY, to);
+    this.setState('playing');
+  }
+
+  // EN-7, EN-8: rebase instead of restart. `p` is the position under the OLD loop settings,
+  // i.e. where the running sources really are; it must be read before the loop state changes.
+  private currentRaw(): number | null {
+    return this.state === 'playing' && this.ctx ? this.rawPositionAt(this.ctx.currentTime) : null;
+  }
+
+  private applyLoopChange(p: number | null) {
+    if (!this.running() || !this.ctx) return;
+    if (p === null) {
+      // counting: sources have not started yet, so only their loop settings change
+      for (const c of this.chans.values()) if (c.source) this.configureLoop(c.source);
+      return;
+    }
+    const loop = this.activeLoop();
+    if (loop && (p < loop.startSec || p >= loop.endSec)) {
+      this.seek(loop.startSec);
+      return;
+    }
+    for (const c of this.chans.values()) if (c.source) this.configureLoop(c.source);
+    this.anchorOffset = p;
+    this.anchorCtxTime = this.ctx.currentTime;
+  }
+
+  setLoop(region: Loop | null): void {
+    const p = this.currentRaw();
+    this.loop = region;
+    this.applyLoopChange(p);
+  }
+
+  setLoopEnabled(on: boolean): void {
+    const p = this.currentRaw();
+    this.loopEnabled = on;
+    this.applyLoopChange(p);
+  }
+
+  // ---- mix ----
+  private updateChannel(id: ChannelId, p: Partial<ChannelParams>) {
+    const c = this.chans.get(id);
+    if (!c) return;
+    Object.assign(c.params, p);
+    if (p.gainDb !== undefined) this.ramp(c.fader.gain, dbToGain(p.gainDb));
+    if (p.pan !== undefined) this.ramp(c.pan.pan, p.pan);
+  }
+
+  private applyGates() {
+    const params: Partial<Record<ChannelId, ChannelParams>> = {};
+    for (const c of this.chans.values()) params[c.id] = c.params;
+    const g = gates(params);
+    for (const c of this.chans.values()) this.ramp(c.gate.gain, g[c.id] ?? 1);
+  }
+
+  setChannel(id: ChannelId, p: Partial<ChannelParams>): void {
+    this.updateChannel(id, p);
+    this.applyGates();
+  }
+
+  setMaster(gainDb: number): void {
+    if (this.master) this.ramp(this.master.gain, dbToGain(gainDb));
+  }
+
+  applyMix(state: MixStateV1): void {
+    for (const [slot, p] of Object.entries(state.tracks)) this.updateChannel(slot as ChannelId, p);
+    const { click, count } = state;
+    this.updateChannel('CLICK', { gainDb: click.gainDb, pan: click.pan, mute: click.mute });
+    this.updateChannel('COUNT', { gainDb: count.gainDb, pan: count.pan, mute: count.mute });
+    this.applyGates();
+    this.setClickOptions({ accentsOnly: click.accentsOnly });
+    this.setCountIn({ enabled: count.enabled, bars: count.bars });
+    this.setMaster(state.masterGainDb);
+  }
+
+  setClickOptions(p: { accentsOnly?: boolean; tempoOffsetSec?: number }): void {
+    const changed =
+      (p.accentsOnly !== undefined && p.accentsOnly !== this.accentsOnly) ||
+      (p.tempoOffsetSec !== undefined && p.tempoOffsetSec !== this.tempoOffsetSec);
+    if (!changed) return; // re-rendering the click is costly on long songs
+    if (p.accentsOnly !== undefined) this.accentsOnly = p.accentsOnly;
+    if (p.tempoOffsetSec !== undefined && p.tempoOffsetSec !== this.tempoOffsetSec) {
+      this.tempoOffsetSec = p.tempoOffsetSec;
+      if (this.tempoMap) this.timeline = createTimeline(this.tempoMap, this.tempoOffsetSec);
+    }
+    const click = this.chans.get('CLICK');
+    if (!click || !this.timeline || !this.ctx) return;
+    click.buffer = this.renderClickBuffer();
+    if (!this.running()) return;
+    // EN-13: replace only the click source
+    this.stopSource(click.source);
+    if (this.state === 'playing') {
+      const when = this.now() + 0.02;
+      this.startSource(click, when, this.rawPositionAt(when));
+    } else {
+      this.startSource(click, this.anchorCtxTime, this.anchorOffset); // still in the count: keep the scheduled start
+    }
+  }
+
+  setCountIn(p: { enabled?: boolean; bars?: 1 | 2 }): void {
+    if (p.enabled !== undefined) this.countOpts.enabled = p.enabled;
+    if (p.bars !== undefined) this.countOpts.bars = p.bars;
+  }
+
+  getLevels(): Partial<Record<ChannelId, number>> {
+    const out: Partial<Record<ChannelId, number>> = {};
+    for (const c of this.chans.values()) {
+      c.analyser.getFloatTimeDomainData(c.levels);
+      let peak = 0;
+      for (const v of c.levels) peak = Math.max(peak, Math.abs(v));
+      out[c.id] = peak;
+    }
+    return out;
+  }
+
+  renderMix(): Promise<Blob> {
+    throw new Error('not implemented (M3b)');
+  }
+}
+
+export function createEngine(opts: { sampleRate?: number; maxParallelDecodes?: number } = {}): Engine {
+  return new EngineImpl(opts);
+}

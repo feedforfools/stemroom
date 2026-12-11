@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@stemroom/shared", "@stemroom/tempo"],
+  transpilePackages: ["@stemroom/engine", "@stemroom/shared", "@stemroom/tempo"],
   turbopack: {
     rules: {
       "*.css": {

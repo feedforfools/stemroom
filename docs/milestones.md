@@ -8,7 +8,8 @@ Each milestone ends with: green `pnpm typecheck && pnpm test`, one commit (or a 
 | --- | --- | --- | --- |
 | M1 | Foundation: pnpm monorepo, Next.js skeleton, `packages/shared` zod contracts, Drizzle schema + migration, i18n module, robots/noindex, CI, fixture song generator | WS0, section 6, NFR-15, AUTH-7 | `pnpm install`, `pnpm typecheck`, `pnpm test`, `pnpm fixtures`, `pnpm db:migrate`, `pnpm dev` shows a page |
 | M2 | Tempo package: MIDI → TempoMap, time ↔ bar.beat math, `beatsBetween` | WS1, TM-1..3 | Unit tests on the fixture MIDI (tempo change, 3/4 bar, markers) |
-| M3 | Audio engine + `/dev/engine` page: load from local fixture files, play/pause/seek/loop, mixer, click, count-in, mix render to WAV; AAC priming spike (SP-1) | WS2, SP-1, EN-*, CLK-*, CNT-* | Open `/dev/engine`, play the fixture, listen to click vs. drum stem, loop, mute/solo, download WAV |
+| M3a | Audio engine core + `/dev/engine` page: load the fixture, play/pause/seek/loop, mixer, click, count-in | WS2, EN-1..14, EN-17..18, CLK-*, CNT-* | Open `/dev/engine`, play, listen to click vs. drum stem, loop, mute/solo |
+| M3b | Mix render to WAV, Cache Storage loader, AAC priming spike (SP-1) | EN-15, EN-16, EN-19, EN-20, LD-6, DL-2, SP-1 | Download a WAV from `/dev/engine`, reload loads from cache, SP-1 report |
 | M4 | Backend: cookie auth, `/enter` and `/who` pages, all API routes, R2 signer, import endpoint, API tests (PGlite) | WS4, AUTH-*, API-*, ST-4 | Log in locally, `curl` the API, API tests green |
 | M5 | Ingest CLI → R2 → import endpoint | WS3, ST-1..5, NFR-4 | `pnpm ingest fixtures/...` against your real R2 bucket and local app |
 | M6 | Setlist + song page: transport, timeline, waveforms, mixer, loop UI, mix save/restore, downloads, phone layout | WS5, SL-*, LD-*, MIX-*, TR-*, LP-*, DL-*, UI-* | Full study flow in the browser on the fixture song |

@@ -12,6 +12,7 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
+    "@stemroom/engine": "workspace:*",
     "@stemroom/shared": "workspace:*",
     "@stemroom/tempo": "workspace:*",
     "drizzle-orm": "^0.45.4",
