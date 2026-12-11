@@ -40,4 +40,4 @@ export interface Engine {
 }
 
 export { createEngine } from './engine.ts';
-export { bestLag, estimateDecodedBytes } from './pure.ts';
+export { bestLag, dbToGain, estimateDecodedBytes, gates } from './pure.ts';

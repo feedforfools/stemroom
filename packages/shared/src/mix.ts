@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TrackSlot } from './enums.ts';
+import { type InstrumentRole, TrackSlot } from './enums.ts';
 
 const gainDb = z.number().min(-60).max(6);
 const pan = z.number().min(-1).max(1);
@@ -27,3 +27,22 @@ export const MixStateV1 = z.object({
   }),
 });
 export type MixStateV1 = z.infer<typeof MixStateV1>;
+
+// MIX-7: the member's own instrument is muted; click on, count-in on with 1 bar.
+export function defaultMix(
+  tracks: { slot: TrackSlot; role: InstrumentRole; defaultGainDb: number; defaultPan: number }[],
+  memberRoles: InstrumentRole[],
+): MixStateV1 {
+  return {
+    v: 1,
+    masterGainDb: 0,
+    tracks: Object.fromEntries(
+      tracks.map((t) => [
+        t.slot,
+        { gainDb: t.defaultGainDb, pan: t.defaultPan, mute: memberRoles.includes(t.role), solo: false },
+      ]),
+    ),
+    click: { gainDb: 0, pan: 0, mute: false, accentsOnly: false },
+    count: { enabled: true, bars: 1, gainDb: 0, pan: 0, mute: false },
+  };
+}

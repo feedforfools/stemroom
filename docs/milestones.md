@@ -12,7 +12,8 @@ Each milestone ends with: green `pnpm typecheck && pnpm test`, one commit (or a 
 | M3b | Mix render to WAV, Cache Storage loader, AAC priming spike (SP-1) | EN-15, EN-16, EN-19, EN-20, LD-6, DL-2, SP-1 | Download a WAV from `/dev/engine`, reload loads from cache, SP-1 report |
 | M4 | Backend: cookie auth, `/enter` and `/who` pages, all API routes except comments, R2 signer, import endpoint, API tests (PGlite) | WS4, AUTH-*, API-*, ST-4 | Log in locally, `curl` the API, API tests green |
 | M5 | Ingest CLI → R2 → import endpoint | WS3, ST-1..5, NFR-4 | `pnpm ingest fixtures/...` against your real R2 bucket and local app |
-| M6 | Setlist + song page: transport, timeline, waveforms, mixer, loop UI, mix save/restore, downloads, phone layout | WS5, SL-*, LD-*, MIX-*, TR-*, LP-*, DL-*, UI-* | Full study flow in the browser on the fixture song |
+| M6a | Setlist + song page: transport, timeline with ruler and markers, waveforms, channel strips, keyboard, mix save/restore, default mix | WS5, SL-*, LD-1..4, MIX-*, TR-*, UI-1..4 | Open the song, play, seek, mix, reload: the mix comes back |
+| M6b | Loop UI, download dialogs, phone layout, light theme | LP-*, DL-*, UI-5, section 10 phone layout | Loop a section, download a track and the mix, use it on a phone |
 | M7 | Comments: API routes with ETag polling, lanes, side panel | WS6, CM-*, API-2, LP-4 | Two browsers, two members, comment/reply/like/resolve |
 | M8 | Admin UI | WS7, AD-* | Members, setlist order, archive, tempo offset |
 | M9 | E2E (Playwright), Vercel + Neon + R2 deploy, device checklist | WS8, section 12 | Preview deployment, device report |
@@ -23,6 +24,7 @@ Each milestone ends with: green `pnpm typecheck && pnpm test`, one commit (or a 
 - Generated fixture audio is not committed (`fixtures/out/` is git-ignored); `pnpm fixtures` rebuilds it.
 - Passwords are hashed with Node's built-in `crypto.scrypt` instead of argon2id/bcrypt: no native or extra package, and no `$` in the hash (Next's `.env` loader expands `$`). Make a hash with `pnpm --filter @stemroom/web hash-password <password>`.
 - The database driver is `pg` (`drizzle-orm/node-postgres`) instead of `@neondatabase/serverless`: one code path for local Postgres and Neon's pooled endpoint from Vercel's Node.js runtime.
+- No shadcn/ui, Zustand or TanStack Query so far: native inputs are accessible, the engine owns player state, plain React state and `fetch` cover the rest.
 - Next.js 16 calls middleware "proxy": `apps/web/src/proxy.ts`.
 - Relative imports in the packages and server code carry the `.ts` extension, so scripts (seed, hash, the ingest CLI) run with plain `node`.
 

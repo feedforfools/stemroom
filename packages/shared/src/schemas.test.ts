@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CommentCreate, MemberInput, MixStateV1, TempoMap } from './index.ts';
+import { CommentCreate, defaultMix, MemberInput, MixStateV1, TempoMap } from './index.ts';
 
 const track = { gainDb: 0, pan: 0, mute: false, solo: false };
 const mix = {
@@ -64,5 +64,22 @@ describe('MemberInput', () => {
     const input = { name: 'Ann', shortName: 'a'.repeat(13), color: '#aabbcc', roles: [] };
     expect(MemberInput.safeParse(input).success).toBe(false);
     expect(MemberInput.safeParse({ ...input, shortName: 'a'.repeat(12) }).success).toBe(true);
+  });
+});
+
+describe('defaultMix (MIX-7)', () => {
+  const defs = [
+    { slot: 'LV', role: 'vocals', defaultGainDb: -2, defaultPan: 0.25 },
+    { slot: 'BASS', role: 'bass', defaultGainDb: 0, defaultPan: 0 },
+    { slot: 'DRUMS', role: 'drums', defaultGainDb: -3, defaultPan: -0.5 },
+  ] as const;
+  it('MIX-7: mutes the member roles only and uses the track defaults', () => {
+    const m = defaultMix([...defs], ['bass']);
+    expect(MixStateV1.safeParse(m).success).toBe(true);
+    expect(m.tracks.BASS?.mute).toBe(true);
+    expect(m.tracks.LV).toEqual({ gainDb: -2, pan: 0.25, mute: false, solo: false });
+    expect(m.tracks.DRUMS?.mute).toBe(false);
+    expect(m.count).toMatchObject({ enabled: true, bars: 1 });
+    expect(m.click.mute).toBe(false);
   });
 });
