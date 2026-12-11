@@ -14,9 +14,11 @@
     "ingest": "node tools/ingest/src/cli.ts",
     "dev": "pnpm --filter @stemroom/web dev",
     "db:generate": "pnpm --filter @stemroom/web db:generate",
-    "db:migrate": "pnpm --filter @stemroom/web db:migrate"
+    "db:migrate": "pnpm --filter @stemroom/web db:migrate",
+    "e2e": "node e2e/reset-db.ts && playwright test -c e2e"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "midi-file": "^1.2.4",
     "typescript": "^5.9.3",

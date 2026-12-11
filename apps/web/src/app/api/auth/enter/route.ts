@@ -12,5 +12,5 @@ export const POST = route(async (req: Request) => {
     throw new HttpError(401, 'unauthorized', 'Wrong password');
   }
   const token = await signCookie({ t: 'gate' });
-  return noContent({ 'Set-Cookie': setCookieHeader('gate', token, COOKIE_MAX_AGE.gate) });
+  return noContent({ 'Set-Cookie': setCookieHeader(req, 'gate', token, COOKIE_MAX_AGE.gate) });
 });

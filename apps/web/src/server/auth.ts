@@ -38,13 +38,20 @@ export async function verifyCookie(token: string | undefined, type: CookieType):
   }
 }
 
-export function setCookieHeader(name: string, token: string, maxAge: number): string {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+// AUTH-4: `Secure` whenever the request came in over https (every request on Vercel). Browsers such as
+// WebKit refuse Secure cookies on http://localhost, so plain-http local and e2e runs get none.
+function isHttps(req: Request): boolean {
+  const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  return (proto ?? new URL(req.url).protocol.replace(':', '')) === 'https';
+}
+
+export function setCookieHeader(req: Request, name: string, token: string, maxAge: number): string {
+  const secure = isHttps(req) ? '; Secure' : '';
   return `${name}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
 }
 
-export function clearCookieHeader(name: string): string {
-  return setCookieHeader(name, '', 0);
+export function clearCookieHeader(req: Request, name: string): string {
+  return setCookieHeader(req, name, '', 0);
 }
 
 export function readCookie(req: Request, name: string): string | undefined {

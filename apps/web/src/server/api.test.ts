@@ -182,6 +182,16 @@ describe('AUTH-4 / AUTH-5', () => {
     expect(set).toMatch(/^gate=[^;]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=7776000$/);
   });
 
+  it('AUTH-4: the cookie is Secure over https (URL or x-forwarded-proto) and not over plain http', async () => {
+    const enterAt = (url: string, headers: Record<string, string> = {}) =>
+      enter(new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ password: BAND_PASSWORD }) }));
+    const secure = async (res: Response) => res.headers.get('set-cookie')!.endsWith('; Secure');
+    expect(await secure(await enterAt('http://localhost/api/auth/enter'))).toBe(false);
+    expect(await secure(await enterAt('https://stemroom.example/api/auth/enter'))).toBe(true);
+    expect(await secure(await enterAt('http://localhost/api/auth/enter', { 'x-forwarded-proto': 'https' }))).toBe(true);
+    expect(await secure(await enterAt('https://stemroom.example/api/auth/enter', { 'x-forwarded-proto': 'http' }))).toBe(false);
+  });
+
   it('AUTH-4: a tampered token is rejected', async () => {
     const [h, p, s] = gate.split('.');
     const tampered = `${h}.${p}.${s!.slice(0, -2)}${s!.endsWith('AA') ? 'BB' : 'AA'}`;

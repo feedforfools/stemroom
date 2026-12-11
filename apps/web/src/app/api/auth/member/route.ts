@@ -13,5 +13,5 @@ export const POST = route(async (req: Request) => {
   const [member] = await getDb().select().from(members).where(eq(members.id, memberId));
   if (!member?.is_active) throw new HttpError(403, 'forbidden', 'Member not available');
   const token = await signCookie({ t: 'member', mid: member.id });
-  return noContent({ 'Set-Cookie': setCookieHeader('member', token, COOKIE_MAX_AGE.member) });
+  return noContent({ 'Set-Cookie': setCookieHeader(req, 'member', token, COOKIE_MAX_AGE.member) });
 });

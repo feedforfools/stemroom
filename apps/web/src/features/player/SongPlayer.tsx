@@ -33,6 +33,8 @@ import type { Region } from './timeline.ts';
 import Transport, { btn, CountBars } from './Transport.tsx';
 
 const t = en.player;
+// Test hook (plan section 12): window.__stemroom is never exposed in a normal production build.
+const EXPOSE_HOOK = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_E2E === '1';
 const URL_REFRESH_MS = 10 * 60 * 1000; // API-3
 const SAVE_DEBOUNCE_MS = 1000; // MIX-6
 
@@ -311,7 +313,7 @@ export default function SongPlayer({
   // ---- load: mix, peaks, memory check, audio (LD-1..LD-4, API-3) ----
   useEffect(() => {
     let alive = true;
-    window.__stemroom = engine;
+    if (EXPOSE_HOOK) window.__stemroom = engine;
     const offs = [
       engine.on('state', (s) => setEngineState(s as EngineState)),
       engine.on('loadprogress', (e) => {
