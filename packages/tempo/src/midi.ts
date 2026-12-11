@@ -1,6 +1,8 @@
-import { Midi } from '@tonejs/midi';
+import tonejsMidi from '@tonejs/midi';
+
+const { Midi } = tonejsMidi; // CJS package: a default import works in node, vitest and Next
 import { TempoMap } from '@stemroom/shared';
-import { createTimeline } from './index';
+import { createTimeline } from './index.ts';
 
 // Sort by tick; for several events at one tick keep the last one.
 function dedupeByTick<T extends { tick: number }>(xs: T[]): T[] {

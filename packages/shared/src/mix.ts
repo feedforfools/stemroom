@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TrackSlot } from './enums';
+import { TrackSlot } from './enums.ts';
 
 const gainDb = z.number().min(-60).max(6);
 const pan = z.number().min(-1).max(1);

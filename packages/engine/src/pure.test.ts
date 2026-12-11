@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { TempoMap } from '@stemroom/shared';
 import { createTimeline, midiToTempoMap } from '@stemroom/tempo';
-import type { ChannelId, ChannelParams } from './index';
-import { bestLag, countPlan, dbToGain, estimateDecodedBytes, foldPosition, gates, renderClick, renderCount } from './pure';
+import type { ChannelId, ChannelParams } from './index.ts';
+import { bestLag, countPlan, dbToGain, estimateDecodedBytes, foldPosition, gates, renderClick, renderCount } from './pure.ts';
 
 const dir = fileURLToPath(new URL('../../../fixtures/out/fixture-song/', import.meta.url));
 const fixtureMap = midiToTempoMap(new Uint8Array(readFileSync(dir + 'tempo.mid')), 30);

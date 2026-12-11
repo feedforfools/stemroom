@@ -6,6 +6,8 @@
     "moduleResolution": "bundler",
     "target": "es2022",
     "verbatimModuleSyntax": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   }
 }

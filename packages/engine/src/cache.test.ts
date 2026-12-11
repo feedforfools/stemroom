@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lruEvictions } from './cache';
+import { lruEvictions } from './cache.ts';
 
 const idx = {
   a: { bytes: 100, lastUsed: 1 },

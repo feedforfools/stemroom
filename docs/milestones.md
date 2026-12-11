@@ -10,10 +10,10 @@ Each milestone ends with: green `pnpm typecheck && pnpm test`, one commit (or a 
 | M2 | Tempo package: MIDI → TempoMap, time ↔ bar.beat math, `beatsBetween` | WS1, TM-1..3 | Unit tests on the fixture MIDI (tempo change, 3/4 bar, markers) |
 | M3a | Audio engine core + `/dev/engine` page: load the fixture, play/pause/seek/loop, mixer, click, count-in | WS2, EN-1..14, EN-17..18, CLK-*, CNT-* | Open `/dev/engine`, play, listen to click vs. drum stem, loop, mute/solo |
 | M3b | Mix render to WAV, Cache Storage loader, AAC priming spike (SP-1) | EN-15, EN-16, EN-19, EN-20, LD-6, DL-2, SP-1 | Download a WAV from `/dev/engine`, reload loads from cache, SP-1 report |
-| M4 | Backend: cookie auth, `/enter` and `/who` pages, all API routes, R2 signer, import endpoint, API tests (PGlite) | WS4, AUTH-*, API-*, ST-4 | Log in locally, `curl` the API, API tests green |
+| M4 | Backend: cookie auth, `/enter` and `/who` pages, all API routes except comments, R2 signer, import endpoint, API tests (PGlite) | WS4, AUTH-*, API-*, ST-4 | Log in locally, `curl` the API, API tests green |
 | M5 | Ingest CLI → R2 → import endpoint | WS3, ST-1..5, NFR-4 | `pnpm ingest fixtures/...` against your real R2 bucket and local app |
 | M6 | Setlist + song page: transport, timeline, waveforms, mixer, loop UI, mix save/restore, downloads, phone layout | WS5, SL-*, LD-*, MIX-*, TR-*, LP-*, DL-*, UI-* | Full study flow in the browser on the fixture song |
-| M7 | Comments | WS6, CM-*, LP-4 | Two browsers, two members, comment/reply/like/resolve |
+| M7 | Comments: API routes with ETag polling, lanes, side panel | WS6, CM-*, API-2, LP-4 | Two browsers, two members, comment/reply/like/resolve |
 | M8 | Admin UI | WS7, AD-* | Members, setlist order, archive, tempo offset |
 | M9 | E2E (Playwright), Vercel + Neon + R2 deploy, device checklist | WS8, section 12 | Preview deployment, device report |
 
@@ -21,3 +21,14 @@ Each milestone ends with: green `pnpm typecheck && pnpm test`, one commit (or a 
 
 - No `FakeEngine` and no API stubs: they exist so parallel agents can work against fakes. Building in order, the real engine (M3) and real API (M4) arrive before the UI that uses them (M6).
 - Generated fixture audio is not committed (`fixtures/out/` is git-ignored); `pnpm fixtures` rebuilds it.
+- Passwords are hashed with Node's built-in `crypto.scrypt` instead of argon2id/bcrypt: no native or extra package, and no `$` in the hash (Next's `.env` loader expands `$`). Make a hash with `pnpm --filter @stemroom/web hash-password <password>`.
+- The database driver is `pg` (`drizzle-orm/node-postgres`) instead of `@neondatabase/serverless`: one code path for local Postgres and Neon's pooled endpoint from Vercel's Node.js runtime.
+- Next.js 16 calls middleware "proxy": `apps/web/src/proxy.ts`.
+- Relative imports in the packages and server code carry the `.ts` extension, so scripts (seed, hash, the ingest CLI) run with plain `node`.
+
+## Local development
+
+1. `createdb stemroom_dev`, then `pnpm db:migrate`.
+2. Create `apps/web/.env.local` from `.env.example` (local dev passwords: `band` and `admin`).
+3. `pnpm fixtures`, then `pnpm --filter @stemroom/web db:seed` (3 test members + the fixture song).
+4. `pnpm dev`, open http://localhost:3000.

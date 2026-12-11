@@ -39,5 +39,5 @@ export interface Engine {
   on(e: 'state' | 'loadprogress' | 'trackready' | 'ended' | 'error', cb: (payload: unknown) => void): () => void;
 }
 
-export { createEngine } from './engine';
-export { bestLag, estimateDecodedBytes } from './pure';
+export { createEngine } from './engine.ts';
+export { bestLag, estimateDecodedBytes } from './pure.ts';

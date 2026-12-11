@@ -1,9 +1,9 @@
 import type { MixStateV1 } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import type { TempoTimeline } from '@stemroom/tempo';
-import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput } from './index';
-import { loadAudioBytes } from './cache';
-import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure';
+import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput } from './index.ts';
+import { loadAudioBytes } from './cache.ts';
+import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure.ts';
 
 type Loop = { startSec: number; endSec: number };
 type Chan = {

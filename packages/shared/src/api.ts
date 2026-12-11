@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { CommentTrackSlot, InstrumentRole, TrackSlot } from './enums';
-import { TempoMap } from './tempo';
+import { CommentTrackSlot, InstrumentRole, TrackSlot } from './enums.ts';
+import { TempoMap } from './tempo.ts';
 
 const iso = z.iso.datetime({ offset: true });
 const body = z.string().trim().min(1).max(4000);

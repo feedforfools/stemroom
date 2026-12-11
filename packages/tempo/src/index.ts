@@ -110,5 +110,5 @@ export function createTimeline(map: TempoMap, offsetSec = 0): TempoTimeline {
   };
 }
 
-export { midiToTempoMap } from './midi';
+export { midiToTempoMap } from './midi.ts';
 export type { TempoMap } from '@stemroom/shared';

@@ -1,4 +1,4 @@
-import { encodeWav } from './wav';
+import { encodeWav } from './wav.ts';
 
 onmessage = (e: MessageEvent<{ channels: Float32Array[]; sampleRate: number }>) => {
   const buf = encodeWav(e.data.channels, e.data.sampleRate);

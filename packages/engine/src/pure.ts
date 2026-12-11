@@ -1,5 +1,5 @@
 import type { Beat, TempoTimeline } from '@stemroom/tempo';
-import type { ChannelId, ChannelParams, LoadInput } from './index';
+import type { ChannelId, ChannelParams, LoadInput } from './index.ts';
 
 const isAux = (id: ChannelId) => id === 'CLICK' || id === 'COUNT';
 

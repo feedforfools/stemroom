@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Midi } from '@tonejs/midi';
+import tonejsMidi from '@tonejs/midi';
+
+const { Midi } = tonejsMidi; // CJS package: a default import works in node, vitest and Next
 import { describe, expect, it } from 'vitest';
 import type { TempoMap } from '@stemroom/shared';
-import { createTimeline, midiToTempoMap } from './index';
+import { createTimeline, midiToTempoMap } from './index.ts';
 
 const dir = fileURLToPath(new URL('../../../fixtures/out/fixture-song/', import.meta.url));
 const midi = new Uint8Array(readFileSync(dir + 'tempo.mid'));

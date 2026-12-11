@@ -21,3 +21,17 @@ export const SLOT_DEFAULT_NAMES: Record<TrackSlot, string> = {
   SPARE1: 'Spare 1',
   SPARE2: 'Spare 2',
 };
+
+// Fixed mixer colors per slot; readable on a dark background.
+export const SLOT_COLORS: Record<TrackSlot, string> = {
+  LV: '#f472b6',
+  BV1: '#c084fc',
+  BV2: '#a78bfa',
+  KEYS: '#fbbf24',
+  GTR: '#fb923c',
+  DRUMS: '#38bdf8',
+  BASS: '#4ade80',
+  BACKING: '#94a3b8',
+  SPARE1: '#2dd4bf',
+  SPARE2: '#f87171',
+};

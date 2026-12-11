@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CommentCreate, MemberInput, MixStateV1, TempoMap } from './index';
+import { CommentCreate, MemberInput, MixStateV1, TempoMap } from './index.ts';
 
 const track = { gainDb: 0, pan: 0, mute: false, solo: false };
 const mix = {
