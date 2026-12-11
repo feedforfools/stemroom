@@ -11,6 +11,7 @@
     "lint": "pnpm -r lint",
     "test": "vitest run",
     "fixtures": "node fixtures/generate.ts",
+    "ingest": "node tools/ingest/src/cli.ts",
     "dev": "pnpm --filter @stemroom/web dev",
     "db:generate": "pnpm --filter @stemroom/web db:generate",
     "db:migrate": "pnpm --filter @stemroom/web db:migrate"
