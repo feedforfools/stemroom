@@ -13,20 +13,20 @@ export default async function Home() {
   return (
     <main className="flex flex-1 flex-col gap-4 p-4">
       <h1 className="text-2xl font-semibold">{en.setlist.title}</h1>
-      {songs.length === 0 && <p className="text-zinc-400">{en.setlist.empty}</p>}
+      {songs.length === 0 && <p className="text-fg-muted">{en.setlist.empty}</p>}
       <ul className="flex flex-col gap-2">
         {songs.map((s) => (
           <li key={s.id}>
-            <Link href={`/songs/${s.slug}`} className="flex min-h-14 items-center gap-3 rounded-md border border-zinc-800 px-3 py-2">
-              <span className="w-6 shrink-0 text-right text-zinc-500 tabular-nums">{s.setlistPosition}</span>
+            <Link href={`/songs/${s.slug}`} className="flex min-h-14 items-center gap-3 rounded-md border border-line px-3 py-2">
+              <span className="w-6 shrink-0 text-right text-fg-muted tabular-nums">{s.setlistPosition}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{s.title}</span>
-                {s.artist && <span className="block truncate text-sm text-zinc-400">{s.artist}</span>}
+                {s.artist && <span className="block truncate text-sm text-fg-muted">{s.artist}</span>}
               </span>
-              {s.key && <span className="text-sm text-zinc-400">{s.key}</span>}
-              <span className="text-sm tabular-nums text-zinc-400">{formatDuration(s.durationSec)}</span>
+              {s.key && <span className="text-sm text-fg-muted">{s.key}</span>}
+              <span className="text-sm tabular-nums text-fg-muted">{formatDuration(s.durationSec)}</span>
               {s.openThreads > 0 && (
-                <span aria-label={en.setlist.openComments(s.openThreads)} className="rounded-full bg-zinc-800 px-2 text-sm tabular-nums">
+                <span aria-label={en.setlist.openComments(s.openThreads)} className="rounded-full bg-surface-2 px-2 text-sm tabular-nums">
                   {s.openThreads}
                 </span>
               )}

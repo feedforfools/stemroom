@@ -500,6 +500,8 @@ class EngineImpl implements Engine {
     master.connect(offline.destination);
     const params: Partial<Record<ChannelId, ChannelParams>> = {};
     for (const c of this.chans.values()) params[c.id] = c.params;
+    // DL-3: "Include click" is the user's explicit choice for the file, even when the click is muted live
+    if (o.includeClick && params.CLICK) params.CLICK = { ...params.CLICK, mute: false };
     const g = gates(params);
     for (const c of this.chans.values()) {
       if (c.id === 'COUNT' || !c.buffer || (c.id === 'CLICK' && !o.includeClick)) continue;

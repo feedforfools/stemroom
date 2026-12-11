@@ -41,3 +41,4 @@ export interface Engine {
 
 export { createEngine } from './engine.ts';
 export { bestLag, dbToGain, estimateDecodedBytes, gates } from './pure.ts';
+export { loadAudioBytes } from './cache.ts';

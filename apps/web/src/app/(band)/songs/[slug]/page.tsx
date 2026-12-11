@@ -14,5 +14,5 @@ export default async function SongPage({ params }: { params: Promise<{ slug: str
   ]);
   if (!manifest) notFound();
   if (!member) redirect('/who');
-  return <SongPlayer manifest={manifest} memberRoles={member.roles} />;
+  return <SongPlayer manifest={manifest} memberRoles={member.roles} memberShortName={member.short_name} />;
 }

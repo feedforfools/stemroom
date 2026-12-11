@@ -19,3 +19,7 @@ export function formatPan(pan: number): string {
   const pct = Math.round(Math.abs(pan) * 100);
   return pct === 0 ? 'C' : `${pan < 0 ? 'L' : 'R'}${pct}`;
 }
+
+// DL-1, DL-4: a file name from parts joined with " - "; characters that are not allowed in file names become "-".
+export const downloadName = (...parts: string[]): string =>
+  parts.map((p) => p.replace(/[/\\:*?"<>|\u0000-\u001f\u007f]/g, '-').trim()).join(' - ').trim();

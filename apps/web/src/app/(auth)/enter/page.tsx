@@ -34,7 +34,7 @@ export default function EnterPage() {
       {/* method="post": without JS the browser must never put the password in the URL */}
       <form method="post" onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-2xl font-semibold">{en.enter.title}</h1>
-        <label className="flex flex-col gap-1 text-sm text-zinc-300">
+        <label className="flex flex-col gap-1 text-sm text-fg-muted">
           {en.enter.passwordLabel}
           <input
             name="password"
@@ -42,7 +42,7 @@ export default function EnterPage() {
             required
             autoFocus
             autoComplete="current-password"
-            className="h-11 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-base text-zinc-100"
+            className="h-11 rounded-md border border-line-strong bg-surface px-3 text-base text-fg"
           />
         </label>
         {error && (
@@ -53,7 +53,7 @@ export default function EnterPage() {
         <button
           type="submit"
           disabled={busy}
-          className="h-11 rounded-md bg-zinc-100 font-medium text-zinc-900 disabled:opacity-50"
+          className="h-11 rounded-md bg-fg font-medium text-bg disabled:opacity-50"
         >
           {en.enter.submit}
         </button>

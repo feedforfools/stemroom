@@ -24,7 +24,7 @@ export default function Waveform({ peaks, color, audible }: { peaks: Int8Array |
   return (
     <>
       <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" style={{ opacity: audible ? 1 : 0.35 }} />
-      {!peaks && <div aria-hidden className="absolute inset-x-0 top-1/2 h-8 -translate-y-1/2 animate-pulse bg-zinc-800" />}
+      {!peaks && <div aria-hidden className="absolute inset-x-0 top-1/2 h-8 -translate-y-1/2 animate-pulse bg-surface-2" />}
     </>
   );
 }

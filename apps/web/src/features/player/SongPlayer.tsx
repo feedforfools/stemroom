@@ -3,18 +3,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createEngine, estimateDecodedBytes, gates } from '@stemroom/engine';
+import { createEngine, estimateDecodedBytes, gates, loadAudioBytes } from '@stemroom/engine';
 import type { ChannelId, ChannelParams, EngineState, LoadInput } from '@stemroom/engine';
 import { defaultMix, MixStateV1 } from '@stemroom/shared';
 import type { InstrumentRole, SignedUrls, SongManifest, TrackSlot } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
-import ChannelStrip from './ChannelStrip.tsx';
-import { formatPosition } from './format.ts';
+import ChannelStrip, { Fader } from './ChannelStrip.tsx';
+import { saveBlob } from './download.ts';
+import { downloadName, formatPosition } from './format.ts';
 import { shortcutAllowed } from './keys.ts';
+import LoopBars from './LoopBars.tsx';
+import MixDialog from './MixDialog.tsx';
+import Sheet from './Sheet.tsx';
 import Timeline from './Timeline.tsx';
 import { timeToX } from './timeline.ts';
-import Transport from './Transport.tsx';
+import type { Region } from './timeline.ts';
+import Transport, { btn, CountBars } from './Transport.tsx';
 
 const t = en.player;
 const URL_REFRESH_MS = 10 * 60 * 1000; // API-3
@@ -37,7 +42,7 @@ const auxPatch = (p: Partial<ChannelParams>) => ({
   ...(p.mute !== undefined && { mute: p.mute }),
 });
 
-export default function SongPlayer({ manifest, memberRoles }: { manifest: SongManifest; memberRoles: InstrumentRole[] }) {
+export default function SongPlayer({ manifest, memberRoles, memberShortName }: { manifest: SongManifest; memberRoles: InstrumentRole[]; memberShortName: string }) {
   const router = useRouter();
   const slug = manifest.slug;
   const [engine] = useState(() => createEngine({ maxParallelDecodes: isTouch() ? 2 : 4 })); // NFR-3
@@ -53,10 +58,26 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
   const [warnMb, setWarnMb] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState(false);
+  const [loop, setLoopState] = useState<Region | null>(null); // LP-*: session only, never saved (plan section 6)
+  const [loopOn, setLoopOn] = useState(false);
+  const [snap, setSnap] = useState(true);
+  const [sheet, setSheet] = useState<ChannelId | null>(null); // phone: strip of one channel
+  const [mixerOpen, setMixerOpen] = useState(false); // phone: all strips
+  const [mixOpen, setMixOpen] = useState(false); // DL-2
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
 
   const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string> });
   const loadAudio = useRef<() => Promise<void>>(async () => {});
+  // API-3: new signed URLs when the current ones expire within 10 minutes
+  const refreshUrls = useCallback(async () => {
+    if (Date.parse(urls.current.expiresAt) - Date.now() >= URL_REFRESH_MS) return;
+    const res = await fetch(`/api/songs/${slug}/urls`, { method: 'POST' });
+    if (res.ok) {
+      const fresh = (await res.json()) as SignedUrls;
+      urls.current = { expiresAt: fresh.expiresAt, audio: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.audioUrl])) };
+    }
+  }, [slug]);
   const saveTimer = useRef<number | undefined>(undefined);
   const savePending = useRef(false);
   const edited = useRef(false); // an edit made before the saved mix arrives wins over it
@@ -66,7 +87,9 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
   const tempoRef = useRef<HTMLSpanElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const laneWidth = useRef(0);
-  const meters = useRef<Partial<Record<ChannelId, HTMLDivElement | null>>>({});
+  const meters = useRef<Partial<Record<ChannelId, Set<HTMLDivElement>>>>({});
+  const loopRef = useRef<Region | null>(null);
+  const loopOnRef = useRef(false);
 
   // ---- saving the mix (MIX-6) ----
   const putMix = useCallback(
@@ -147,6 +170,40 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
   const stop = useCallback(() => engine.stop(), [engine]);
   const toggleClick = useCallback(() => onChannel('CLICK', { mute: !mixRef.current.click.mute }), [onChannel]);
 
+  // ---- loop (LP-1..LP-5): the one place that changes it; M7 calls it for "Loop this" (LP-4) ----
+  const setLoop = useCallback(
+    (region: Region | null, on?: boolean) => {
+      const nextOn = region ? (on ?? loopOnRef.current) : false;
+      loopRef.current = region;
+      loopOnRef.current = nextOn;
+      setLoopState(region);
+      setLoopOn(nextOn);
+      engine.setLoop(region);
+      engine.setLoopEnabled(nextOn);
+    },
+    [engine],
+  );
+  const toggleLoop = useCallback(() => {
+    if (loopRef.current) setLoop(loopRef.current, !loopOnRef.current);
+  }, [setLoop]);
+
+  // DL-1, ST-6: the bytes come from Cache Storage when they are there
+  const downloadTrack = useCallback(
+    async (slot: TrackSlot) => {
+      const x = manifest.tracks.find((tr) => tr.slot === slot);
+      if (!x) return;
+      setDownloadFailed(false);
+      try {
+        await refreshUrls().catch(() => {}); // offline: the cache may still have the file
+        const { bytes } = await loadAudioBytes(x.objectKey, urls.current.audio[slot] ?? x.audioUrl, () => {});
+        saveBlob(new Blob([bytes], { type: 'audio/mp4' }), `${downloadName(manifest.title, x.displayName)}.m4a`);
+      } catch {
+        setDownloadFailed(true);
+      }
+    },
+    [manifest, refreshUrls],
+  );
+
   // ---- load: mix, peaks, memory check, audio (LD-1..LD-4, API-3) ----
   useEffect(() => {
     let alive = true;
@@ -181,13 +238,7 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
       setProgress({});
       setReady({});
       try {
-        if (Date.parse(urls.current.expiresAt) - Date.now() < URL_REFRESH_MS) {
-          const res = await fetch(`/api/songs/${slug}/urls`, { method: 'POST' });
-          if (res.ok) {
-            const fresh = (await res.json()) as SignedUrls;
-            urls.current = { expiresAt: fresh.expiresAt, audio: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.audioUrl])) };
-          }
-        }
+        await refreshUrls();
         if (!alive) return;
         await engine.load(input());
         if (alive) engine.applyMix(mixRef.current);
@@ -241,7 +292,7 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
       engine.unload(); // LD-4
       if (window.__stemroom === engine) window.__stemroom = undefined;
     };
-  }, [engine, manifest, slug, defaults, router, putMix]);
+  }, [engine, manifest, slug, defaults, router, putMix, refreshUrls]);
 
   // ---- one frame loop for position, playhead and meters (EN-5, NFR-12) ----
   useEffect(() => {
@@ -260,12 +311,12 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
       const s = engine.getState();
       if (s === 'playing' || s === 'counting') {
         const levels = engine.getLevels();
-        for (const [id, el] of Object.entries(meters.current)) {
-          if (el) el.style.transform = `scaleX(${Math.min(1, levels[id as ChannelId] ?? 0)})`;
+        for (const [id, els] of Object.entries(meters.current)) {
+          for (const el of els) el.style.transform = `scaleX(${Math.min(1, levels[id as ChannelId] ?? 0)})`;
         }
         metersLit = true;
       } else if (metersLit) {
-        for (const el of Object.values(meters.current)) if (el) el.style.transform = 'scaleX(0)';
+        for (const els of Object.values(meters.current)) for (const el of els) el.style.transform = 'scaleX(0)';
         metersLit = false;
       }
       raf = requestAnimationFrame(tick);
@@ -285,6 +336,7 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey || !shortcutAllowed(ev.key, ev.target as HTMLElement | null)) return;
+      if ((ev.target as HTMLElement | null)?.closest?.('dialog')) return; // sheets and dialogs have their own controls
       const once = (fn: () => void) => ev.repeat || fn();
       switch (ev.key) {
         case ' ':
@@ -297,6 +349,10 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
         case 'C':
           once(toggleClick);
           break;
+        case 'l':
+        case 'L':
+          once(toggleLoop);
+          break;
         case 'ArrowLeft':
           seekBar(-1);
           break;
@@ -307,13 +363,13 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
           engine.seek(0);
           break;
         default:
-          return; // 'L' (loop) arrives with M6b
+          return;
       }
       ev.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, timeline, manifest.durationSec, playPause, stop, toggleClick]);
+  }, [engine, timeline, manifest.durationSec, playPause, stop, toggleClick, toggleLoop]);
 
   // ---- render ----
   const audible = useMemo(() => {
@@ -329,39 +385,71 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
   const loadedBytes = manifest.tracks.reduce((n, x) => n + (ready[x.slot] ? x.bytes : ((progress[x.slot] ?? 0) / 100) * x.bytes), 0);
   const totalPct = totalBytes > 0 ? Math.floor((loadedBytes / totalBytes) * 100) : 0;
   const loading = engineState === 'loading';
-  const setMeter = useCallback((id: ChannelId, el: HTMLDivElement | null) => {
-    meters.current[id] = el;
+  const setMeter = useCallback((id: ChannelId, el: HTMLDivElement) => {
+    (meters.current[id] ??= new Set()).add(el);
+    return () => {
+      meters.current[id]?.delete(el);
+    };
   }, []);
 
-  const strip = (id: ChannelId, name: string, color: string, p: { gainDb: number | null; pan: number; mute: boolean; solo: boolean }, def: { gainDb: number; pan: number }, track: boolean) => (
-    <ChannelStrip
-      id={id}
-      name={name}
-      color={color}
-      {...p}
-      hasSolo={track}
-      allowInfinity={track}
-      defaultGainDb={def.gainDb}
-      defaultPan={def.pan}
-      loadPct={track && loading ? (ready[id as TrackSlot] ? 100 : (progress[id as TrackSlot] ?? 0)) : null}
-      setMeter={setMeter}
-      onChange={(patch) => onChannel(id, patch)}
-    />
-  );
+  // One channel strip: `row` in the timeline, `sheet` in the phone sheets.
+  const stripOf = (id: ChannelId, variant: 'row' | 'sheet') => {
+    const x = manifest.tracks.find((tr) => tr.slot === id);
+    const aux = id === 'CLICK' ? mix.click : mix.count;
+    const p = x ? (mix.tracks[x.slot] ?? defaults.tracks[x.slot]!) : { ...aux, solo: false };
+    const name = x ? x.displayName : id === 'CLICK' ? t.clickName : t.countName;
+    return (
+      <ChannelStrip
+        key={id}
+        id={id}
+        name={name}
+        color={x ? x.color : '#a1a1aa'}
+        gainDb={p.gainDb}
+        pan={p.pan}
+        mute={p.mute}
+        solo={p.solo}
+        hasSolo={!!x}
+        allowInfinity={!!x}
+        defaultGainDb={x ? x.defaultGainDb : 0}
+        defaultPan={x ? x.defaultPan : 0}
+        loadPct={x && loading ? (ready[x.slot] ? 100 : (progress[x.slot] ?? 0)) : null}
+        setMeter={setMeter}
+        variant={variant}
+        onOpen={() => setSheet(id)}
+        onDownload={x ? () => void downloadTrack(x.slot) : undefined}
+        onChange={(patch) => onChannel(id, patch)}
+      />
+    );
+  };
+  const sheetName = sheet === 'CLICK' ? t.clickName : sheet === 'COUNT' ? t.countName : (manifest.tracks.find((x) => x.slot === sheet)?.displayName ?? '');
+  const canRender = engineState === 'ready' || engineState === 'playing' || engineState === 'paused' || engineState === 'counting';
+  const channelIds: ChannelId[] = [...manifest.tracks.map((x) => x.slot), 'CLICK', 'COUNT'];
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-4 border-b border-zinc-800 px-4 py-2">
-        <Link href="/" className="flex h-11 items-center text-sm text-zinc-300">
+      <div className="flex items-center gap-4 border-b border-line px-4 py-2">
+        <Link href="/" className="flex h-11 items-center text-sm text-fg-muted">
           {t.back}
         </Link>
         <h1 className="text-lg font-semibold">
           {manifest.title}
-          {manifest.key && <span className="text-zinc-400"> · {manifest.key}</span>}
+          {manifest.key && <span className="text-fg-muted"> · {manifest.key}</span>}
         </h1>
+        <button type="button" className={`${btn} ml-auto`} onClick={() => setMixOpen(true)}>
+          {t.downloadMix}
+        </button>
       </div>
       <Transport
         engineState={engineState}
+        timeline={timeline}
+        durationSec={manifest.durationSec}
+        loop={loop}
+        loopOn={loopOn}
+        snap={snap}
+        onToggleLoop={toggleLoop}
+        onToggleSnap={() => setSnap((v) => !v)}
+        onLoopBars={(r) => setLoop(r)}
+        onOpenMixer={() => setMixerOpen(true)}
         clickOn={!mix.click.mute}
         countOn={mix.count.enabled}
         countBars={mix.count.bars}
@@ -402,29 +490,72 @@ export default function SongPlayer({ manifest, memberRoles }: { manifest: SongMa
             </button>
           </div>
         )}
-        {loading && !failed && <p role="status" className="mt-2 text-sm text-zinc-300">{t.loadingAudio(totalPct)}</p>}
+        {loading && !failed && <p role="status" className="mt-2 text-sm text-fg-muted">{t.loadingAudio(totalPct)}</p>}
         {saveFailed && <p role="status" className="mt-2 text-sm text-amber-300">{t.mixNotSaved}</p>}
+        {downloadFailed && <p role="alert" className="mt-2 text-sm text-red-400">{t.downloadFailed}</p>}
       </div>
       <Timeline
         timeline={timeline}
         durationSec={manifest.durationSec}
         tracks={manifest.tracks.map((x) => {
-          const p = mix.tracks[x.slot] ?? defaults.tracks[x.slot]!;
           return {
             slot: x.slot,
             name: x.displayName,
             color: x.color,
             peaks: peaks[x.slot] ?? null,
             audible: audible[x.slot] === 1,
-            strip: strip(x.slot, x.displayName, x.color, p, { gainDb: x.defaultGainDb, pan: x.defaultPan }, true),
+            strip: stripOf(x.slot, 'row'),
           };
         })}
-        clickStrip={strip('CLICK', t.clickName, '#a1a1aa', { ...mix.click, solo: false }, { gainDb: 0, pan: 0 }, false)}
-        countStrip={strip('COUNT', t.countName, '#a1a1aa', { ...mix.count, solo: false }, { gainDb: 0, pan: 0 }, false)}
+        clickStrip={stripOf('CLICK', 'row')}
+        countStrip={stripOf('COUNT', 'row')}
         clickAudible={audible.CLICK === 1}
         playheadRef={playheadRef}
         widthRef={laneWidth}
         onSeek={(sec) => engine.seek(sec)}
+        loop={loop}
+        loopOn={loopOn}
+        snap={snap}
+        onLoop={setLoop}
+      />
+      <Sheet open={sheet !== null} onClose={() => setSheet(null)} label={sheetName} variant="bottom">
+        {sheet && stripOf(sheet, 'sheet')}
+      </Sheet>
+      <Sheet open={mixerOpen} onClose={() => setMixerOpen(false)} label={t.mixer} variant="full">
+        <div className="flex gap-1 overflow-x-auto p-2">
+          {channelIds.map((id) => (
+            <div key={id} className="w-40 shrink-0">
+              {stripOf(id, 'sheet')}
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col gap-2 border-t border-line p-3">
+          <div className="flex items-center gap-1">
+            <span className="text-sm text-fg-muted">{t.master}</span>
+            <Fader label={t.master} db={mix.masterGainDb} allowInfinity={false} defaultDb={0} onChange={(db) => db !== null && onMaster(db)} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={btn} aria-pressed={snap} onClick={() => setSnap((v) => !v)}>
+              {t.snap}
+            </button>
+            <LoopBars className="flex" timeline={timeline} durationSec={manifest.durationSec} region={loop} onApply={(r) => setLoop(r)} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <CountBars className="flex" countBars={mix.count.bars} onCountBars={(bars) => onCount({ bars })} />
+            <button type="button" className={`${btn} ml-auto`} onClick={resetMix}>
+              {t.resetMix}
+            </button>
+          </div>
+        </div>
+      </Sheet>
+      <MixDialog
+        open={mixOpen}
+        onClose={() => setMixOpen(false)}
+        engine={engine}
+        canRender={canRender}
+        defaultClick={!mix.click.mute}
+        loop={loop}
+        fileName={`${downloadName(manifest.title, `${memberShortName} mix`)}.wav`}
       />
     </main>
   );
