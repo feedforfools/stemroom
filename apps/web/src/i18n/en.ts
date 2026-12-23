@@ -243,6 +243,7 @@ export const en = {
     reopen: 'Reopen',
     loopThis: 'Loop this',
     replyLabel: 'Reply',
+    replyPlaceholder: 'Reply\u2026',
     editLabel: 'Edit comment',
     bodyLabel: 'Comment',
     composerTitle: 'New comment',

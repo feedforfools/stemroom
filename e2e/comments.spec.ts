@@ -10,6 +10,7 @@ import {
   openAs,
   openComments,
   openSong,
+  openThreadHeader,
   postDraft,
   signInAs,
   SONG_SLUG,
@@ -70,10 +71,10 @@ test('flow 7: global range comment and track comment; reply; like; a second memb
 
   // Resolve the track thread: its marker goes away.
   panel = await openComments(page);
-  await threadButton(panel, trackBody).click(); // already selected, so this collapses it
+  await openThreadHeader(panel).click(); // collapse it
   await threadButton(panel, trackBody).click();
   await panel.getByRole('button', { name: 'Resolve', exact: true }).click();
-  await expect(threadButton(panel, trackBody)).toBeHidden();
+  await expect(panel.getByText(trackBody)).toHaveCount(0);
   await closeComments(page);
   await expect(markers).toHaveCount(1);
 });
@@ -110,8 +111,8 @@ test('flow 8: edit and delete own comment; no delete button on another member\'s
   await threadButton(panel, ownBody).click();
   const own = commentItem(panel, ownBody);
   await own.getByRole('button', { name: 'Edit', exact: true }).click();
-  await own.getByLabel('Edit comment').fill(editedBody);
-  await own.getByRole('button', { name: 'Save', exact: true }).click();
+  await panel.getByLabel('Edit comment').fill(editedBody);
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(commentItem(panel, editedBody)).toContainText('(edited)');
   await expect(panel.getByText(ownBody)).toHaveCount(0);
 

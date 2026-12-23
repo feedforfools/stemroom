@@ -10,23 +10,26 @@ export default function CommentTextarea({
   onChange,
   onSubmit,
   label,
+  placeholder,
   disabled,
 }: {
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
   label: string;
+  placeholder?: string; // set = a compact box that grows with the text
   disabled?: boolean;
 }) {
   return (
     <div className="flex flex-col gap-1">
       <textarea
         aria-label={label}
-        rows={3}
+        rows={placeholder ? 1 : 3}
+        placeholder={placeholder}
         maxLength={MAX}
         value={value}
         disabled={disabled}
-        className="field h-auto w-full py-2 leading-snug"
+        className={`field h-auto w-full py-2 leading-snug ${placeholder ? '[field-sizing:content]' : ''}`}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {

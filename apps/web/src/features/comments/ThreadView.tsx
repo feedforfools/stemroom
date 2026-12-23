@@ -16,7 +16,7 @@ const t = en.comments;
 export type WriteResult = { error: string | null; data?: unknown };
 export type Write = (fn: () => Promise<Response>) => Promise<WriteResult>;
 
-// CM-4..CM-7: the whole conversation of the selected thread.
+// CM-4..CM-7: the whole conversation of the selected thread. The panel's thread header already names the first author.
 export default function ThreadView({
   thread,
   members,
@@ -60,9 +60,15 @@ export default function ThreadView({
     const author = members[c.authorId];
     const liked = c.likedBy.includes(memberId);
     const likers = c.likedBy.map((id) => members[id]?.name ?? t.unknownMember).join(', ');
+    const when = (
+      <>
+        <span>{relativeTime(c.createdAt, now, t.locale)}</span>
+        {c.editedAt && <span>({t.edited})</span>}
+      </>
+    );
     return (
       <li key={c.id} className={`flex flex-col gap-1.5 ${first ? '' : 'ml-3 border-l border-line pl-3'}`}>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-fg-muted">
+        {!first && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-fg-muted">
           <span
             aria-hidden
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-black"
@@ -71,9 +77,8 @@ export default function ThreadView({
             {(author?.shortName ?? t.unknownMember).slice(0, 1)}
           </span>
           <span className="text-[12px] font-semibold text-fg">{author?.name ?? t.unknownMember}</span>
-          <span>{relativeTime(c.createdAt, now, t.locale)}</span>
-          {c.editedAt && <span>({t.edited})</span>}
-        </div>
+          {when}
+        </div>}
         {c.deleted ? (
           <p className="text-[13px] text-fg-muted italic">{t.deleted}</p>
         ) : editing?.id === c.id ? (
@@ -91,6 +96,7 @@ export default function ThreadView({
         ) : (
           <>
             <CommentText text={c.body ?? ''} />
+            {first && <div className="flex gap-2 text-[11px] text-fg-muted">{when}</div>}
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -142,13 +148,15 @@ export default function ThreadView({
   };
 
   return (
-    <div className="mt-2.5 flex flex-col gap-3 border-t border-line pt-2.5">
+    <div className="mt-1.5 flex flex-col gap-3">
       <ul className="flex flex-col gap-3">{thread.comments.map((c, i) => renderComment(c, i === 0))}</ul>
-      <CommentTextarea value={reply} onChange={setReply} onSubmit={() => void sendReply()} label={t.replyLabel} disabled={busy} />
+      <CommentTextarea value={reply} onChange={setReply} onSubmit={() => void sendReply()} label={t.replyLabel} placeholder={t.replyPlaceholder} disabled={busy} />
       {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
-      <button type="button" className="btn-primary self-start" disabled={busy || !reply.trim()} onClick={() => void sendReply()}>
-        {t.send}
-      </button>
+      {reply.trim() && (
+        <button type="button" className="btn-primary self-start" disabled={busy} onClick={() => void sendReply()}>
+          {t.send}
+        </button>
+      )}
     </div>
   );
 }

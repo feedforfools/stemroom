@@ -49,7 +49,7 @@ function useNow(): number {
   return now;
 }
 
-// CM-9: filter, thread list, composer. The selected thread expands in place.
+// CM-9: filter, thread list, composer. The selected thread expands in place: its header stays, the preview becomes the full comment.
 export default function CommentPanel(p: PanelProps) {
   const { collapsed, onCollapsed: setCollapsed } = p;
   const now = useNow();
@@ -97,7 +97,7 @@ export default function CommentPanel(p: PanelProps) {
               data-thread={th.id}
               className={`mx-2 my-1.5 rounded-lg border p-2.5 ${selected ? 'border-accent/60 bg-accent/5' : 'border-line bg-bg/40 hover:border-line-strong'}`}
             >
-              <button type="button" aria-expanded={selected} className="flex w-full flex-col gap-1 text-left pointer-coarse:min-h-11" onClick={() => p.onSelect(selected ? null : th)}>
+              <button type="button" aria-expanded={selected} className="flex w-full flex-col justify-center gap-1 text-left pointer-coarse:min-h-11" onClick={() => p.onSelect(selected ? null : th)}>
                 <span className="flex items-center gap-2">
                   <span
                     aria-hidden
@@ -106,15 +106,16 @@ export default function CommentPanel(p: PanelProps) {
                   >
                     {(author?.shortName ?? t.unknownMember).slice(0, 1)}
                   </span>
-                  <span className="text-[12px] font-semibold">{author?.shortName ?? t.unknownMember}</span>
-                  <span className="min-w-0 truncate font-mono text-[11px] text-fg-muted tabular-nums">{rangeText(p.timeline, th)}</span>
-                  {th.resolvedAt && <span className="ml-auto rounded bg-surface-2 px-1.5 text-[10px] font-semibold uppercase">{t.resolvedBadge}</span>}
+                  <span className="min-w-0 truncate text-[12px] font-semibold">{author?.name ?? t.unknownMember}</span>
+                  <span className="shrink-0 font-mono text-[11px] text-fg-muted tabular-nums">{rangeText(p.timeline, th)}</span>
+                  {th.resolvedAt && <span className="rounded bg-surface-2 px-1.5 text-[10px] font-semibold uppercase">{t.resolvedBadge}</span>}
                   {th.endSec > p.durationSec && (
-                    <span className={`${th.resolvedAt ? '' : 'ml-auto '}rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-fg uppercase`}>{t.beyondEnd}</span>
+                    <span className="rounded bg-amber-500/15 px-1.5 text-[10px] font-semibold text-fg uppercase">{t.beyondEnd}</span>
                   )}
+                  <Icon name="chevronRight" size={14} className={`ml-auto shrink-0 text-fg-subtle ${selected ? 'rotate-90' : ''}`} />
                 </span>
-                <span className={`line-clamp-2 text-[13px] ${first.deleted ? 'text-fg-muted italic' : ''}`}>{first.deleted ? t.deleted : (first.body ?? '').split('\n')[0]}</span>
-                {(replies > 0 || likes > 0) && (
+                {!selected && <span className={`line-clamp-2 text-[13px] ${first.deleted ? 'text-fg-muted italic' : ''}`}>{first.deleted ? t.deleted : (first.body ?? '').split('\n')[0]}</span>}
+                {!selected && (replies > 0 || likes > 0) && (
                   <span className="flex flex-wrap gap-x-3 text-[11px] text-fg-subtle">
                     {replies > 0 && (
                       <span className="flex items-center gap-1">

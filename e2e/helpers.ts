@@ -171,6 +171,9 @@ export const commentItem = (scope: Locator, text: string): Locator => scope.getB
 
 export const threadButton = (scope: Locator, text: string): Locator => scope.getByRole('button', { name: new RegExp(text) });
 
+/** The header of the open thread; it does not repeat the comment text. */
+export const openThreadHeader = (scope: Locator): Locator => scope.locator('button[aria-expanded="true"]');
+
 /** Posts the open composer (lane/range already chosen) and waits until the thread shows. */
 export async function postDraft(scope: Locator, body: string): Promise<void> {
   const composer = scope.getByRole('form', { name: 'New comment' });
