@@ -99,13 +99,19 @@ button:enabled, select:enabled, input[type=color]:enabled { cursor: pointer; }
 .set-stats dd { font: 500 clamp(20px, 2.2vw, 34px)/1.2 var(--font-geist-mono), monospace; letter-spacing: -.05em; }
 .set-row {
   display: grid;
-  grid-template-columns: 3% 1.3fr 1fr 8% 8% 7% 22px;
+  grid-template-columns: 3% 1.3fr 1fr 84px 8% 8% 7% 22px;
   column-gap: clamp(12px, 1.6vw, 24px);
   align-items: center;
   border-bottom: 1px solid var(--line);
 }
 .set-row.label { border-block: 1px solid var(--line-strong); padding-block: 12px; }
-a.set-row { min-height: 74px; padding-block: 14px; font-size: 16px; }
+a.set-row, .set-row[data-closed] { min-height: 74px; padding-block: 14px; font-size: 16px; }
+.set-row[data-closed] strong { color: var(--fg-muted); }
+.song-status { display: inline-flex; align-items: center; gap: 7px; font: 500 12px var(--font-geist-mono), monospace; color: var(--fg-muted); }
+.song-status::before { content: ''; flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--fg-subtle); }
+.song-status[data-status='online']::before { border-color: var(--play); background: var(--play); }
+.song-status[data-status='error'] { color: var(--danger); }
+.song-status[data-status='error']::before { border-color: var(--danger); background: var(--danger); }
 .set-row strong { font-size: clamp(18px, 1.55vw, 23px); letter-spacing: -.025em; font-weight: 650; line-height: 1.25; }
 
 /* Admin */
@@ -147,9 +153,9 @@ a.set-row { min-height: 74px; padding-block: 14px; font-size: 16px; }
   .admin-song .btn-ghost { font-size: 12px; padding-inline: 4px; }
 }
 @media (max-width: 639px) {
-  .set-row { grid-template-columns: 20px minmax(0, 1fr) 12% 44px 30px; gap: 7px; }
+  .set-row { grid-template-columns: 20px minmax(0, 1fr) 10px 12% 44px 30px; gap: 7px; }
   .set-row strong { font-size: 17px; }
-  a.set-row { font-size: 13px; }
+  a.set-row, .set-row[data-closed] { font-size: 13px; }
   .set-stats div { padding-left: 12px; }
   .set-stats div + div { margin-left: 12px; }
   .set-stats .label { font-size: 10px; white-space: nowrap; }

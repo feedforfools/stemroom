@@ -162,6 +162,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **DL-4 (MUST)**: The mix file name is `<Song title> - <Member short name> mix.wav`. The dialog shows render progress and can be cancelled.
 - **DL-5 (SHOULD)**: "All stems" makes a ZIP in the browser (with `fflate`) of all track files, as M4A or WAV.
 - **DL-6 (MUST)**: The song page has one "Download" menu: my mix (DL-2), all stems (DL-5) and each stem, with a choice of M4A or WAV for the stems. The WAV is the source file, byte for byte. It is for downloads only: playback always uses the compressed file.
+- **DL-7 (MUST)**: The setlist has a "Download" menu: all online songs, or one, as M4A or WAV. It makes one ZIP per song, one after the other, because a whole WAV setlist does not fit in browser memory.
 
 ### Comments (CM)
 

@@ -6,6 +6,7 @@ import type { EngineState } from '@stemroom/engine';
 import type { TempoTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
 import Icon from '../ui/Icon.tsx';
+import type { TrackSlot } from '@stemroom/shared';
 import DownloadMenu from './DownloadMenu.tsx';
 import type { DownloadMenuProps } from './DownloadMenu.tsx';
 import MasterDisplay from './MasterDisplay.tsx';
@@ -38,7 +39,7 @@ export type TransportProps = {
   onToggleCount: () => void;
   onToggleMixer: () => void;
   onToggleComments: () => void;
-  downloads: DownloadMenuProps;
+  downloads: DownloadMenuProps<TrackSlot>;
   // SongPlayer's requestAnimationFrame loop fills every [data-lcd] slot inside this element (EN-5, NFR-12)
   lcdRef: RefObject<HTMLDivElement | null>;
 };

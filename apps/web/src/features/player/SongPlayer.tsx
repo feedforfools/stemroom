@@ -26,7 +26,8 @@ import Icon from '../ui/Icon.tsx';
 import { posFromDb } from './taper.ts';
 import { fetchChunks, saveBlob, toBlob, zipBlob } from './download.ts';
 import type { Chunks, StemFormat } from './download.ts';
-import { downloadName, formatDb, formatPosition } from './format.ts';
+import DownloadProgress from './DownloadProgress.tsx';
+import { downloadName, formatDb, formatPosition, stemFileName } from './format.ts';
 import { shortcutAllowed } from './keys.ts';
 import LoopBars from './LoopBars.tsx';
 import MixDialog from './MixDialog.tsx';
@@ -340,7 +341,7 @@ export default function SongPlayer({
           const x = picked[0]!;
           saveBlob(await toBlob(read(x), format === 'wav' ? 'audio/wav' : 'audio/mp4'), `${downloadName(manifest.title, x.displayName)}.${format}`);
         } else {
-          const files = picked.map((x, i) => ({ name: `${downloadName(`${String(i + 1).padStart(2, '0')} ${x.displayName}`)}.${format}`, chunks: read(x) }));
+          const files = picked.map((x, i) => ({ name: stemFileName(i, x.displayName, format), chunks: read(x) }));
           saveBlob(await zipBlob(files), `${downloadName(manifest.title, t.stemsZip(format.toUpperCase()))}.zip`);
         }
       } catch {
@@ -667,16 +668,7 @@ export default function SongPlayer({
         </div>
       )}
       {saveFailed && <p role="status" className="rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px]">{t.mixNotSaved}</p>}
-      {downloadPct !== null && (
-        <div className="flex items-center gap-3 rounded-md bg-surface-2 px-3 py-1.5 text-[13px]">
-          <span className="whitespace-nowrap tabular-nums">{t.downloading(downloadPct)}</span>
-          <progress aria-label={t.downloadMenu} className="h-1.5 min-w-0 flex-1 appearance-none overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-surface-3 [&::-webkit-progress-value]:bg-accent [&::-moz-progress-bar]:bg-accent" max={100} value={downloadPct} />
-          <button type="button" className="btn" onClick={() => downloadAbort.current?.abort()}>
-            {t.cancel}
-          </button>
-        </div>
-      )}
-      {downloadFailed && <p role="alert" className="rounded-md bg-danger/15 px-3 py-1.5 text-[13px]">{t.downloadFailed}</p>}
+      <DownloadProgress text={t.downloading(downloadPct ?? 0)} pct={downloadPct} failed={downloadFailed} onCancel={() => downloadAbort.current?.abort()} />
     </>
   );
   const master = (
@@ -747,10 +739,11 @@ export default function SongPlayer({
         onToggleMixer={() => setMixerOpen((v) => !v)}
         onToggleComments={() => (desktop ? setCollapsed(!collapsed) : setCommentsOpen(true))}
         downloads={{
-          tracks: manifest.tracks.map((x) => ({ slot: x.slot, name: x.displayName, bytes: x.bytes, wavBytes: x.wavBytes })),
+          items: manifest.tracks.map((x) => ({ id: x.slot, name: x.displayName, bytes: x.bytes, wavBytes: x.wavBytes })),
+          text: { heading: t.stems, all: t.allStems, noWav: t.noWav, someWav: t.someWav },
           busy: downloadPct !== null,
           onMix: () => setMixOpen(true),
-          onStems: (format, slot) => void downloadStems(format, slot),
+          onPick: (format, slot) => void downloadStems(format, slot),
         }}
         lcdRef={lcdRef}
       />

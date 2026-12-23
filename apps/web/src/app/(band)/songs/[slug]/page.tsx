@@ -1,7 +1,10 @@
 import { asc } from 'drizzle-orm';
 import { cookies } from 'next/headers';
+import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { songProblem } from '@/features/player/format';
 import SongPlayer from '@/features/player/SongPlayer';
+import { en } from '@/i18n/en';
 import { activeMemberFromToken, verifyCookie } from '@/server/auth';
 import { getDb } from '@/server/db';
 import { members } from '@/server/db/schema';
@@ -20,6 +23,22 @@ export default async function SongPage({ params }: { params: Promise<{ slug: str
   ]);
   if (!manifest) notFound();
   if (!member) redirect('/who');
+  if (manifest.status !== 'online') {
+    const t = en.setlist;
+    const error = manifest.status === 'error';
+    return (
+      <main className="workspace flex flex-col items-start gap-4">
+        <span className="song-status" data-status={manifest.status}>{t.statusName[manifest.status]}</span>
+        <h1 className="page-title">{manifest.title}</h1>
+        <div role={error ? 'alert' : undefined} className="flex flex-col gap-1">
+          <h2 className="section-title">{error ? t.errorTitle : t.offlineTitle}</h2>
+          <p className="text-fg-muted">{error ? t.errorText : t.offlineText}</p>
+          <p className={error ? 'text-danger' : ''}>{songProblem(manifest)}</p>
+        </div>
+        <Link href="/" className="btn">{t.back}</Link>
+      </main>
+    );
+  }
   return (
     <SongPlayer
       manifest={manifest}
