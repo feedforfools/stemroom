@@ -4,7 +4,7 @@ One-time setup of the production app: Vercel (web), Neon (Postgres), Cloudflare 
 
 ## 1. Neon database
 
-1. Create a Neon project (region close to the band, e.g. `aws-eu-central-1`). One database, e.g. `stemroom`.
+1. Create a Neon project (region `aws-eu-central-1`, Frankfurt: `apps/web/vercel.json` runs the app in the same city). One database, e.g. `stemroom`.
 2. Copy two connection strings from the Neon dashboard ("Connect"):
    - **pooled** (host contains `-pooler`): for Vercel, `DATABASE_URL`.
    - **direct** (no `-pooler`): only for running migrations from your computer.
@@ -47,6 +47,7 @@ Run `openssl rand -hex 32` twice: one value for `SESSION_SECRET`, one for `ADMIN
    | `R2_BUCKET` | same as local |
    | `BAND_PASSWORD_HASH`, `ADMIN_PASSWORD_HASH` | from step 2 |
    | `SESSION_SECRET`, `ADMIN_API_TOKEN` | from step 2 |
+   | `ENABLE_EXPERIMENTAL_COREPACK` | `1`, so that Vercel uses the pnpm version of `package.json` |
 
 5. Deploy. Note the URL, e.g. `https://stemroom-xyz.vercel.app`.
 
