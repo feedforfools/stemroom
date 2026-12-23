@@ -26,31 +26,48 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
   it('finds the song folders in order', async () => {
-    expect((await songFolders(setlist)).map((f) => path.basename(f))).toEqual(['01 Fixture Song', '02 Half Done', '03 Broken Song']);
+    expect((await songFolders(setlist)).map((f) => path.basename(f))).toEqual(['Fixture Song', 'Half Done', 'Broken Song']);
+  });
+
+  it('ST-7: setlist.txt gives the order; a song not in it goes last, a line without a folder is an error', async () => {
+    const dir = path.join(tmp, 'order');
+    for (const n of ['A', 'B', '7 Rings']) {
+      mkdirSync(path.join(dir, n), { recursive: true });
+      writeFileSync(path.join(dir, n, 'song.yaml'), 'stems: [Bass]\n');
+    }
+    await expect(songFolders(dir)).rejects.toThrow('setlist.txt not found');
+    writeFileSync(path.join(dir, 'setlist.txt'), '# covers\nb\n\n7 Rings\n');
+    const folders = await songFolders(dir);
+    expect(folders.map((f) => path.basename(f))).toEqual(['B', '7 Rings', 'A']);
+    const got = [];
+    for (const f of folders) got.push((await runIngest(f, { dryRun: true })).manifest);
+    expect(got.map((m) => [m.title, m.slug, m.setlistPosition])).toEqual([['B', 'b', 1], ['7 Rings', '7-rings', 2], ['A', 'a', 3]]);
+    writeFileSync(path.join(dir, 'setlist.txt'), 'B\nC\n');
+    await expect(songFolders(dir)).rejects.toThrow('no folder: C');
   });
 
   it('ST-2, ST-7: a complete song', async () => {
-    const { manifest } = await runIngest(song('01 Fixture Song'), { dryRun: true });
+    const { manifest } = await runIngest(song('Fixture Song'), { dryRun: true });
     expect(manifest).toMatchObject({ slug: 'fixture-song', title: 'Fixture Song', setlistPosition: 1, online: true, missing: [], tempoMidiKey: 'fixture-song/midi/tempo.mid' });
     // Bass.wav and Drums.wav are dual-mono, so they become mono
     expect(Object.fromEntries(manifest.tracks.map((t) => [t.slot, t.channels]))).toEqual({ LV: 1, BASS: 1, KEYS: 2, DRUMS: 1 });
     expect(Math.abs(manifest.durationSec - 30)).toBeLessThan(0.01);
-    expect(manifest.tempoMap).toEqual(midiToTempoMap(readFileSync(path.join(song('01 Fixture Song'), 'midi/tempo.mid')), manifest.durationSec));
+    expect(manifest.tempoMap).toEqual(midiToTempoMap(readFileSync(path.join(song('Fixture Song'), 'midi/tempo.mid')), manifest.durationSec));
     for (const t of manifest.tracks) {
       expect([t.objectKey, t.wavKey, t.peaksKey]).toEqual([`fixture-song/aac/${t.displayName}.m4a`, `fixture-song/wav/${t.displayName}.wav`, `fixture-song/peaks/${t.displayName}.peaks`]);
-      expect(t.wavBytes).toBe(readFileSync(path.join(song('01 Fixture Song'), 'wav', `${t.displayName}.wav`)).byteLength);
+      expect(t.wavBytes).toBe(readFileSync(path.join(song('Fixture Song'), 'wav', `${t.displayName}.wav`)).byteLength);
     }
   });
 
   it('SL-4: lists what is missing', async () => {
-    const half = (await runIngest(song('02 Half Done'), { dryRun: true })).manifest;
+    const half = (await runIngest(song('Half Done'), { dryRun: true })).manifest;
     expect(half).toMatchObject({ online: false, missing: ['Lead vocal', 'Percussion', 'tempo.mid'] });
     expect(half.tempoMidiKey).toBeUndefined();
-    expect((await runIngest(song('03 Broken Song'), { dryRun: true })).manifest).toMatchObject({ online: true, missing: ['Drums'] });
+    expect((await runIngest(song('Broken Song'), { dryRun: true })).manifest).toMatchObject({ online: true, missing: ['Drums'] });
   });
 
   it('accepts a song with no files yet, and rejects a WAV that is not in the list', async () => {
-    const dir = path.join(tmp, '04 New Song');
+    const dir = path.join(tmp, 'New Song');
     mkdirSync(path.join(dir, 'wav'), { recursive: true });
     writeFileSync(path.join(dir, 'song.yaml'), 'stems: [Bass]\n');
     expect((await runIngest(dir, { dryRun: true })).manifest).toMatchObject({ tracks: [], durationSec: 0, missing: ['Bass', 'tempo.mid'] });
@@ -59,8 +76,8 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
   });
 
   it('ST-8: renders cues.mid with the samples, through the tempo change, and names notes without a sample', async () => {
-    const dir = path.join(tmp, '05 Cued');
-    cpSync(song('03 Broken Song'), dir, { recursive: true });
+    const dir = path.join(tmp, 'Cued');
+    cpSync(song('Broken Song'), dir, { recursive: true });
     writeFileSync(path.join(dir, 'song.yaml'), 'stems: [Bass]\n');
     mkdirSync(path.join(tmp, '_cues'));
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=1000:duration=0.2', path.join(tmp, '_cues', '36 Verse.wav')]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignSlots, computePeaks, mixCues, parseFolderName, parsePeakLevelDb, SongYaml } from './lib.ts';
+import { assignSlots, computePeaks, mixCues, parsePeakLevelDb, parseSetlist, songSlug, SongYaml } from './lib.ts';
 
 describe('SongYaml', () => {
   it('needs only a stems list, and is offline by default', () => {
@@ -12,11 +12,18 @@ describe('SongYaml', () => {
   });
 });
 
-describe('parseFolderName', () => {
-  it('splits the number from the title and makes a slug', () => {
-    expect(parseFolderName('03 Dream Big')).toEqual({ position: 3, title: 'Dream Big', slug: 'dream-big' });
-    expect(parseFolderName("12 - Perche\u0301 no? (Don't)")).toEqual({ position: 12, title: "Perch\u00e9 no? (Don't)", slug: 'perche-no-dont' });
-    expect(parseFolderName('1979')).toEqual({ title: '1979', slug: '1979' });
+describe('songSlug', () => {
+  it('drops accents, apostrophes and punctuation', () => {
+    expect(songSlug('Dream Big')).toBe('dream-big');
+    expect(songSlug("Perche\u0301 no? (Don't)")).toBe('perche-no-dont');
+    expect(() => songSlug('!?')).toThrow(/letter or digit/);
+  });
+});
+
+describe('parseSetlist', () => {
+  it('skips comments and empty lines, and rejects a song listed twice', () => {
+    expect(parseSetlist('\ufeff# Covers\r\nIris\r\n\n  Sad & Horny \n')).toEqual(['Iris', 'Sad & Horny']);
+    expect(() => parseSetlist('Iris\niris')).toThrow(/listed twice/);
   });
 });
 

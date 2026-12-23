@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { SLOT_DEFAULT_NAMES, TrackSlot } from '@stemroom/shared';
 import { z } from 'zod';
 
-// ST-7: song.yaml. The folder name gives the title and the place in the setlist.
+// ST-7: song.yaml. The folder name gives the title.
 export const SongYaml = z
   .object({
     online: z.boolean().default(false), // SL-4
@@ -18,18 +18,26 @@ export const SongYaml = z
   .strict();
 export type SongYaml = z.infer<typeof SongYaml>;
 
+export const SETLIST_FILE = 'setlist.txt';
+
 /** Names match without case; macOS may store accents in decomposed form. */
 export function nameKey(name: string): string {
   return name.trim().normalize('NFC').toLowerCase();
 }
 
-/** '03 Dream Big' -> position 3, title 'Dream Big', slug 'dream-big'. */
-export function parseFolderName(name: string): { position?: number; title: string; slug: string } {
-  const m = /^(\d+)[\s._-]+(.+)$/.exec(name.normalize('NFC'));
-  const title = (m?.[2] ?? name.normalize('NFC')).trim();
-  const slug = title.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (!slug) throw new Error(`folder "${name}": the name needs at least one letter or digit (a-z, 0-9)`);
-  return { ...(m && { position: Number(m[1]) }), title, slug };
+/** 'Dream Big' -> 'dream-big', the song's address and its folder in R2. */
+export function songSlug(folderName: string): string {
+  const slug = folderName.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!slug) throw new Error(`folder "${folderName}": the name needs at least one letter or digit (a-z, 0-9)`);
+  return slug;
+}
+
+/** setlist.txt: one song folder name per line, in order. Empty lines and lines that start with # do not count. */
+export function parseSetlist(text: string): string[] {
+  const names = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const twice = names.find((n, i) => names.findIndex((m) => nameKey(m) === nameKey(n)) !== i);
+  if (twice) throw new Error(`${SETLIST_FILE}: "${twice}" is listed twice`);
+  return names;
 }
 
 /** Standard names get their own slot; up to two other names use the spare slots, in the order of the list. */

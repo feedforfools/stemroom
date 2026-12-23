@@ -77,7 +77,7 @@ Port 3100 is the e2e suite. Preview deployments get other URLs; add one only if 
    ```
 
    Files already in R2 (same content hash) are not uploaded again.
-3. The numbers of the song folders give the order.
+3. `setlist.txt` in that folder gives the order.
 
 ## 6. Check
 

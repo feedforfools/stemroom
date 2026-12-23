@@ -7,7 +7,7 @@ import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap } from '@
 import { createTimeline, midiNotes, midiToTempoMap } from '@stemroom/tempo';
 import { parse as parseYaml } from 'yaml';
 import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, probe, transcode, writeMonoWav } from './ffmpeg.ts';
-import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseFolderName, sha256, SongYaml } from './lib.ts';
+import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseSetlist, SETLIST_FILE, sha256, songSlug, SongYaml } from './lib.ts';
 import { makeClient, put, remoteHash } from './r2.ts';
 
 export type Options = { dryRun?: boolean; keepTemp?: boolean };
@@ -15,6 +15,17 @@ export type Options = { dryRun?: boolean; keepTemp?: boolean };
 const ENV_VARS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'ADMIN_API_TOKEN', 'APP_URL'];
 const USAGE = `Usage: pnpm ingest <setlist folder or song folder> [--dry-run] [--keep-temp] [--help]`;
 const CUES = SLOT_DEFAULT_NAMES.CUES;
+
+function checkEnv(): void {
+  const unset = ENV_VARS.filter((v) => !process.env[v]);
+  if (unset.length) throw new Error(`missing environment variables: ${unset.join(', ')}`);
+}
+
+/** The song folder names in setlist order, or null when the folder has no setlist.txt. */
+async function readSetlist(dir: string): Promise<string[] | null> {
+  const file = path.join(dir, SETLIST_FILE);
+  return existsSync(file) ? parseSetlist(await fs.readFile(file, 'utf8')) : null;
+}
 
 type Upload = { key: string; file: string; contentType: string };
 
@@ -53,7 +64,12 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const parsed = SongYaml.safeParse(parseYaml(await fs.readFile(yamlPath, 'utf8')));
   if (!parsed.success) throw new Error(`song.yaml is invalid:\n${formatIssues(parsed.error)}`);
   const song = parsed.data;
-  const { position, title, slug } = parseFolderName(path.basename(path.resolve(folder)));
+  const title = path.basename(path.resolve(folder)).normalize('NFC');
+  const slug = songSlug(title);
+  // A song that is not in setlist.txt goes last.
+  const order = await readSetlist(path.dirname(path.resolve(folder)));
+  const at = order?.findIndex((n) => nameKey(n) === nameKey(title));
+  const position = at === -1 ? order!.length + 1 : at !== undefined ? at + 1 : undefined;
   const stems = assignSlots(song.stems);
   const wavs = await filesIn(path.join(folder, 'wav'), /\.wav$/i);
   const midis = await filesIn(path.join(folder, 'midi'), /\.midi?$/i);
@@ -66,10 +82,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const unknownMidi = [...midis].filter(([k]) => k !== 'tempo' && k !== 'cues').map(([, f]) => path.basename(f));
   if (unknownMidi.length) throw new Error(`midi/ takes only tempo.mid and cues.mid, found: ${unknownMidi.join(', ')}`);
   await checkTools();
-  if (!opts.dryRun) {
-    const unset = ENV_VARS.filter((v) => !process.env[v]);
-    if (unset.length) throw new Error(`missing environment variables: ${unset.join(', ')}`);
-  }
+  if (!opts.dryRun) checkEnv();
 
   // 2. probe
   const probes = new Map<string, Awaited<ReturnType<typeof probe>>>();
@@ -204,15 +217,23 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   }
 }
 
-/** The folder itself when it is a song, else its song folders in name order. "_" and "." folders are not songs. */
+/** The folder itself when it is a song, else its song folders in the order of setlist.txt, then the ones not listed. "_" and "." folders are not songs. */
 export async function songFolders(folder: string): Promise<string[]> {
   if (existsSync(path.join(folder, 'song.yaml'))) return [folder];
   const dirs = (await fs.readdir(folder, { withFileTypes: true })).filter((d) => d.isDirectory() && !/^[_.]/.test(d.name));
   if (dirs.length === 0) throw new Error(`${folder}: no song.yaml and no song folders`);
-  const names = dirs.map((d) => d.name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const order = await readSetlist(folder);
+  if (!order) throw new Error(`${path.join(folder, SETLIST_FILE)} not found: it gives the song order, one folder name per line`);
+  const byKey = new Map(dirs.map((d) => [nameKey(d.name), d.name]));
+  const noFolder = order.filter((n) => !byKey.has(nameKey(n)));
+  if (noFolder.length) throw new Error(`${SETLIST_FILE} names songs that have no folder: ${noFolder.join(', ')}`);
+  const listed = order.map((n) => byKey.get(nameKey(n))!);
+  const rest = dirs.map((d) => d.name).filter((n) => !listed.includes(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  if (rest.length) console.warn(`warning: not in ${SETLIST_FILE}, so they go last: ${rest.join(', ')}`);
+  const names = [...listed, ...rest];
   const seen = new Map<string, string>();
   for (const n of names) {
-    const { slug } = parseFolderName(n);
+    const slug = songSlug(n);
     if (seen.has(slug)) throw new Error(`"${seen.get(slug)}" and "${n}" are the same song (${slug})`);
     seen.set(slug, n);
   }
@@ -241,8 +262,11 @@ async function main(): Promise<void> {
   }
   if (positionals.length !== 1) throw new Error(USAGE);
   const dryRun = values['dry-run'];
+  if (!dryRun) checkEnv();
   const failed: string[] = [];
-  for (const folder of await songFolders(positionals[0]!)) {
+  const root = positionals[0]!;
+  const folders = await songFolders(root);
+  for (const folder of folders) {
     // One bad song does not stop the others.
     try {
       const { manifest, summary } = await runIngest(folder, { dryRun, keepTemp: values['keep-temp'] });
@@ -252,6 +276,11 @@ async function main(): Promise<void> {
       failed.push(path.basename(folder));
       console.error(`error: ${path.basename(folder)}: ${e instanceof Error ? e.message : String(e)}\n`);
     }
+  }
+  if (!dryRun && folders[0] !== root) {
+    // ST-2: a copy next to the songs. The app takes the order from the import above.
+    const body = await fs.readFile(path.join(root, SETLIST_FILE));
+    await put(makeClient(process.env), process.env.R2_BUCKET!, SETLIST_FILE, body, 'text/plain; charset=utf-8', sha256(body));
   }
   if (failed.length) throw new Error(`not imported: ${failed.join(', ')}`);
 }

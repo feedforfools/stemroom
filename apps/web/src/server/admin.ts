@@ -36,7 +36,7 @@ export async function listAllMembers(): Promise<Member[]> {
 }
 
 export async function listAdminSongs(): Promise<{ active: AdminSongRow[]; archived: AdminSongRow[] }> {
-  const rows = await getDb().select().from(songs).orderBy(asc(songs.setlist_position));
+  const rows = await getDb().select().from(songs).orderBy(asc(songs.setlist_position), asc(songs.title));
   const all = rows.map((s) => ({ id: s.id, title: s.title, artist: s.artist, isArchived: s.is_archived }));
   return { active: all.filter((s) => !s.isArchived), archived: all.filter((s) => s.isArchived) };
 }

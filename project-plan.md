@@ -455,9 +455,10 @@ The admin keeps one setlist folder on the computer and runs `pnpm ingest <setlis
 ### R2 bucket
 
 - **ST-1 (MUST)**: The bucket is private. Public access and the `r2.dev` domain stay off.
-- **ST-2 (MUST)**: Each root folder is one song. It mirrors the local song folder; the folder name is the slug, without the setlist number, so a new order uploads nothing:
+- **ST-2 (MUST)**: Each root folder is one song. It mirrors the local song folder; the folder name is the slug. The only file at the root is a copy of `setlist.txt`:
 
 ```
+setlist.txt
 dream-big/song.yaml
 dream-big/midi/tempo.mid
 dream-big/midi/cues.mid
@@ -466,7 +467,7 @@ dream-big/wav/Lead vocal.wav
 dream-big/peaks/Lead vocal.peaks
 ```
 
-- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/wav`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`.
+- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/wav`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`, `text/plain` (`setlist.txt`).
 - **ST-4 (MUST)**: The web app makes presigned `GET` URLs that expire after 6 hours. R2 presigned URLs work only on the S3 API domain `<ACCOUNT_ID>.r2.cloudflarestorage.com`, not on custom domains. The longest allowed expiry is 7 days.
 - **ST-5 (MUST)**: Bucket CORS rule (the browser calls `fetch()` on the presigned URLs):
 
@@ -486,15 +487,16 @@ dream-big/peaks/Lead vocal.peaks
 
 ```
 My Setlist/
+  setlist.txt                song folder names in order, one per line; # starts a comment
   _cues/                     36 Verse.wav, 37 Chorus.wav, …
-  01 Dream Big/
+  Dream Big/
     song.yaml
     midi/                    tempo.mid, cues.mid (optional)
     wav/                     Lead vocal.wav, Keys.wav, Bass.wav, …
     aac/                     made by the CLI
 ```
 
-- **ST-7 (MUST)**: The folder name gives the setlist position, the title and the slug. `song.yaml` lists the stems that the song needs, and `online: true` switches it on. A WAV has the name of its stem, which is also the track name in the player. Standard names have fixed slots; two other names are possible (`SPARE1`, `SPARE2`). A WAV that is not in the list stops the import of that song. A stem that is not there yet is reported as missing (SL-4).
+- **ST-7 (MUST)**: `setlist.txt` gives the order: one song folder name per line. A folder that is not in it goes last, with a warning; a line without a folder stops the import. The folder name gives the title and the slug. `song.yaml` lists the stems that the song needs, and `online: true` switches it on. A WAV has the name of its stem, which is also the track name in the player. Standard names have fixed slots; two other names are possible (`SPARE1`, `SPARE2`). A WAV that is not in the list stops the import of that song. A stem that is not there yet is reported as missing (SL-4).
 - **ST-8 (SHOULD)**: `cues.mid` holds one note per cue. The CLI plays the sample whose file name starts with that MIDI note number and writes one mono "Cues" stem, on the tempo map of `tempo.mid`. A `wav/Cues.wav` is used in its place when it is there.
 
 Export rule for the admin: export all stems and MIDI from the same DAW start point. Then song time 0 = MIDI tick 0 and `tempo_offset_sec` stays 0.

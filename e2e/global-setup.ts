@@ -10,5 +10,8 @@ export default function globalSetup(): void {
   if (!existsSync(path.join(root, folder))) {
     throw new Error(`${folder} is missing: run "pnpm fixtures" first`);
   }
-  execSync(`pnpm ingest ${folder}`, { cwd: root, stdio: 'inherit', env: { ...process.env, APP_URL: BASE_URL } });
+  // One song at a time: a run on the whole folder would replace the real setlist.txt in the shared bucket.
+  for (const song of ['Fixture Song', 'Half Done', 'Broken Song']) {
+    execSync(`pnpm ingest "${folder}/${song}"`, { cwd: root, stdio: 'inherit', env: { ...process.env, APP_URL: BASE_URL } });
+  }
 }

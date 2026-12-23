@@ -162,9 +162,10 @@ const song = (folder: string, yaml: string, slots: string[], tempo = true) => {
   for (const s of slots) copyFileSync(join(outDir, `${s}.wav`), join(dir, 'wav', `${NAMES[s]}.wav`));
   if (tempo) copyFileSync(join(outDir, 'tempo.mid'), join(dir, 'midi', 'tempo.mid'));
 };
-song('01 Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [Lead vocal, Keys, Bass, Drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
-song('02 Half Done', 'artist: Stemroom\nstems: [Lead vocal, Bass, Percussion]\n', ['BASS'], false);
-song('03 Broken Song', 'online: true\nartist: Stemroom\nstems: [Bass, Drums]\n', ['BASS']);
+song('Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [Lead vocal, Keys, Bass, Drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
+song('Half Done', 'artist: Stemroom\nstems: [Lead vocal, Bass, Percussion]\n', ['BASS'], false);
+song('Broken Song', 'online: true\nartist: Stemroom\nstems: [Bass, Drums]\n', ['BASS']);
+writeFileSync(join(setlist, 'setlist.txt'), 'Fixture Song\nHalf Done\nBroken Song\n'); // not in name order
 
 // --- expected.json ---
 writeFileSync(

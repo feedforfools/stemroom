@@ -7,7 +7,7 @@ import { signGet, URL_TTL_SEC } from './r2.ts';
 
 export async function listSongs(memberId: string | null): Promise<SongListItem[]> {
   const db = getDb();
-  const rows = await db.select().from(songs).where(eq(songs.is_archived, false)).orderBy(asc(songs.setlist_position));
+  const rows = await db.select().from(songs).where(eq(songs.is_archived, false)).orderBy(asc(songs.setlist_position), asc(songs.title));
 
   // SL-3: unseen = a comment by another author newer than the member's last visit (or any, with no visit row).
   const stats = await db

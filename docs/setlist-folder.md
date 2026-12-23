@@ -10,10 +10,11 @@ It uploads only what changed. You can also give it one song folder.
 
 ```
 My Setlist/
+  setlist.txt         the song order
   _cues/
     36 Verse.wav
     37 Chorus.wav
-  01 Dream Big/
+  Dream Big/
     song.yaml
     midi/
       tempo.mid
@@ -22,15 +23,29 @@ My Setlist/
       Lead vocal.wav
       Bass.wav
     aac/              made for you, do not edit
-  02 Next Song/
+  Next Song/
     song.yaml
 ```
 
-R2 has the same folders, one per song at the root, without the number (`dream-big/`).
+R2 has the same folders, one per song at the root (`dream-big/`), and a copy of `setlist.txt`.
+
+## setlist.txt
+
+One song folder name per line, in the order you want. Lines that start with `#` are for your own notes.
+
+```
+# Covers
+Next Song
+
+# Originals
+Dream Big
+```
+
+To reorder, move the lines and run the command on the setlist folder. This replaces an order made in the admin pages. A song folder that is not in the file goes last, with a warning. A line with no matching folder stops the run before anything changes.
 
 ## Song folder name
 
-`01 Dream Big`: the number is the place in the setlist, the rest is the title. Change the number to reorder. The order in the folder replaces an order made in the admin pages at the next run. A new *title* makes a new song, without the old comments and mixes; to change only the displayed title, use `title:` in `song.yaml`. A folder you delete stays in the app until you archive the song in the admin.
+The folder name is the title. A new folder name makes a new song, without the old comments and mixes; to change only the displayed title, use `title:` in `song.yaml`. A folder you delete stays in the app until you archive the song in the admin.
 
 ## song.yaml
 
