@@ -15,7 +15,7 @@ export const POST = route(async (req: Request, ctx: { params: Promise<{ slug: st
   const rows = await getDb().select().from(tracks).where(eq(tracks.song_id, song.id)).orderBy(asc(tracks.position));
   const body: SignedUrls = {
     tracks: await Promise.all(
-      rows.map(async (t) => ({ slot: t.slot, audioUrl: await signGet(t.object_key), peaksUrl: await signGet(t.peaks_key) })),
+      rows.map(async (t) => ({ slot: t.slot, audioUrl: await signGet(t.object_key), peaksUrl: await signGet(t.peaks_key), wavUrl: t.wav_key && (await signGet(t.wav_key)) })),
     ),
     expiresAt: new Date(Date.now() + URL_TTL_SEC * 1000).toISOString(),
   };

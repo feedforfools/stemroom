@@ -36,6 +36,7 @@ export const sha256 = (data: Uint8Array): string => createHash('sha256').update(
 
 export const objectKeys = {
   track: (slug: string, slot: TrackSlot, hash: string) => `songs/${slug}/tracks/${slot}-${hash.slice(0, 16)}.m4a`,
+  wav: (slug: string, slot: TrackSlot, hash: string) => `songs/${slug}/wav/${slot}-${hash.slice(0, 16)}.wav`,
   peaks: (slug: string, slot: TrackSlot, hash: string) => `songs/${slug}/peaks/${slot}-${hash.slice(0, 16)}.peaks`,
   tempo: (slug: string, hash: string) => `songs/${slug}/tempo-${hash.slice(0, 16)}.mid`,
 };

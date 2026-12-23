@@ -15,6 +15,13 @@
       "when": 1797204203188,
       "tag": "0001_song_transposition",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798025083351,
+      "tag": "0002_track_wav",
+      "breakpoints": true
     }
   ]
 }

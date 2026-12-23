@@ -52,6 +52,8 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
         peaks_key: t.peaksKey,
         content_hash: t.contentHash,
         bytes: t.bytes,
+        wav_key: t.wavKey ?? null,
+        wav_bytes: t.wavBytes ?? null,
         channels: t.channels,
         sample_rate: t.sampleRate,
         duration_sec: t.durationSec,

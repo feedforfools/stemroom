@@ -83,6 +83,8 @@ export const tracks = pgTable(
     peaks_key: text().notNull(), // R2 key of the peaks file
     content_hash: char({ length: 64 }).notNull(), // sha256 of the .m4a
     bytes: integer().notNull(),
+    wav_key: text(), // R2 key of the source WAV, download only (DL-6). Null = not uploaded.
+    wav_bytes: integer(),
     channels: smallint().notNull(),
     sample_rate: integer().notNull(), // 44100
     duration_sec: doublePrecision().notNull(),

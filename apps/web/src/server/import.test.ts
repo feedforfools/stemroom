@@ -61,6 +61,17 @@ describe('API-4 import', () => {
     expect((await trackRows(songId)).map((t) => t.slot)).toEqual(['LV']);
   });
 
+  it('DL-6: a re-import adds the WAV, and one without a WAV removes it', async () => {
+    const { songId } = await importSong(db, testManifest('dream', ['LV']));
+    expect((await trackRows(songId))[0]).toMatchObject({ wav_key: null, wav_bytes: null });
+    const m = testManifest('dream', ['LV']);
+    Object.assign(m.tracks[0]!, { wavKey: 'songs/dream/wav/LV-a.wav', wavBytes: 5000 });
+    await importSong(db, m);
+    expect((await trackRows(songId))[0]).toMatchObject({ wav_key: 'songs/dream/wav/LV-a.wav', wav_bytes: 5000 });
+    await importSong(db, testManifest('dream', ['LV']));
+    expect((await trackRows(songId))[0]).toMatchObject({ wav_key: null, wav_bytes: null });
+  });
+
   it("API-4: replaceOnly ['BASS'] touches only BASS", async () => {
     const { songId } = await importSong(db, testManifest('dream', ['LV', 'KEYS', 'BASS']));
     const m = testManifest('dream', ['LV', 'BASS'], { replaceOnly: ['BASS'] });

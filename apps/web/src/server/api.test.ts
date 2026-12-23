@@ -325,7 +325,9 @@ describe('MIX-6', () => {
 
 describe('ST-4', () => {
   it('ST-4: manifest URLs are presigned on the R2 S3 domain and expire after 6 hours', async () => {
-    await importSong(db, testManifest('dream', ['LV', 'BASS']));
+    const input = testManifest('dream', ['LV', 'BASS']);
+    Object.assign(input.tracks[0]!, { wavKey: 'songs/dream/wav/LV-a.wav', wavBytes: 5000 });
+    await importSong(db, input);
     const res = await call(songGet, '/api/songs/dream', { cookies: { gate }, params: { slug: 'dream' } });
     expect(res.status).toBe(200);
     const manifest = (await res.json()) as SongManifest;
@@ -341,6 +343,12 @@ describe('ST-4', () => {
 
     const signed = await call(urls, '/api/songs/dream/urls', { method: 'POST', cookies: { gate }, params: { slug: 'dream' } });
     const body = await signed.json();
+    // DL-6: a signed WAV URL only for the track that has a WAV
+    for (const list of [manifest.tracks, body.tracks]) {
+      expect(new URL(list[0].wavUrl).pathname).toMatch(/songs\/dream\/wav\/LV-a\.wav$/);
+      expect(list[1].wavUrl).toBeNull();
+    }
+    expect(manifest.tracks.map((t) => t.wavBytes)).toEqual([5000, null]);
     expect(body.tracks).toHaveLength(2);
     expect(new URL(body.tracks[0].audioUrl).searchParams.get('X-Amz-Expires')).toBe('21600');
   });

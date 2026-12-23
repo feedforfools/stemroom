@@ -78,6 +78,8 @@ export const SongManifest = z.object({
       objectKey: z.string(), // Cache Storage key (LD-6)
       audioUrl: z.string(), // presigned, expires at urlsExpireAt
       peaksUrl: z.string(),
+      wavUrl: z.string().nullable(), // DL-6: the source WAV, for downloads only; null = not uploaded
+      wavBytes: z.number().int().nullable(),
     }),
   ),
   urlsExpireAt: iso,
@@ -128,6 +130,8 @@ export const ImportManifest = z.object({
       channels: z.union([z.literal(1), z.literal(2)]),
       sampleRate: z.number().int(),
       durationSec: z.number(),
+      wavKey: z.string().optional(), // DL-6: the source file, when it is a WAV
+      wavBytes: z.number().int().optional(),
     }),
   ),
   replaceOnly: z.array(TrackSlot).optional(), // --only: keep the other tracks
@@ -181,7 +185,7 @@ export const TrackPatch = z.object({
 export type TrackPatch = z.infer<typeof TrackPatch>;
 
 export const SignedUrls = z.object({
-  tracks: z.array(z.object({ slot: TrackSlot, audioUrl: z.string(), peaksUrl: z.string() })),
+  tracks: z.array(z.object({ slot: TrackSlot, audioUrl: z.string(), peaksUrl: z.string(), wavUrl: z.string().nullable() })),
   expiresAt: iso,
 });
 export type SignedUrls = z.infer<typeof SignedUrls>;

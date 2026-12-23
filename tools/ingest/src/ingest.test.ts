@@ -30,6 +30,8 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture song', () => {
     for (const t of manifest.tracks) {
       expect(t.objectKey).toMatch(new RegExp(`^songs/fixture-song/tracks/${t.slot}-[0-9a-f]{16}\\.m4a$`));
       expect(t.peaksKey).toMatch(new RegExp(`^songs/fixture-song/peaks/${t.slot}-[0-9a-f]{16}\\.peaks$`));
+      expect(t.wavKey).toMatch(new RegExp(`^songs/fixture-song/wav/${t.slot}-[0-9a-f]{16}\\.wav$`));
+      expect(t.wavBytes).toBe(readFileSync(`${folder}/${t.slot}.wav`).byteLength);
     }
   });
 

@@ -53,7 +53,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const tmp = await fs.mkdtemp(`${os.tmpdir()}/stemroom-ingest-`);
   try {
     const selected = entries.filter(([s]) => !only || only.includes(s));
-    const rows: string[][] = [['slot', 'name', 'channels', 'size', 'duration']];
+    const rows: string[][] = [['slot', 'name', 'channels', 'size', 'wav', 'duration']];
     const uploads: Upload[] = [];
     const tracks: ImportManifest['tracks'] = [];
 
@@ -91,13 +91,20 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
         { key: objectKey, file: m4a, contentType: 'audio/mp4' },
         { key: peaksKey, file: peaksFile, contentType: 'application/octet-stream' },
       );
+      // DL-6: the source file as it is, for downloads only. A source in another format has no WAV download.
+      let wav: { wavKey: string; wavBytes: number } | undefined;
+      if (/\.wav$/i.test(t.file)) {
+        const wavBytes = await fs.readFile(src);
+        wav = { wavKey: objectKeys.wav(song.slug, slot, sha256(wavBytes)), wavBytes: wavBytes.byteLength };
+        uploads.push({ key: wav.wavKey, file: src, contentType: 'audio/wav' });
+      }
       tracks.push({
-        slot, displayName: t.name, role: t.role, objectKey, peaksKey, contentHash: hash,
+        ...wav, slot, displayName: t.name, role: t.role, objectKey, peaksKey, contentHash: hash,
         bytes: m4aBytes.byteLength, channels, sampleRate: 44100, durationSec: longestSec,
       });
       rows.push([
         slot, t.name, `${p.channels} -> ${channels}${note}`,
-        `${(m4aBytes.byteLength / 1024).toFixed(0)} KB`, `${longestSec.toFixed(2)} s`,
+        `${(m4aBytes.byteLength / 1024).toFixed(0)} KB`, wav ? `${(wav.wavBytes / 1e6).toFixed(1)} MB` : '-', `${longestSec.toFixed(2)} s`,
       ]);
     }
 

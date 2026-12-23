@@ -66,6 +66,8 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
         ...trackDto(t),
         audioUrl: await signGet(t.object_key),
         peaksUrl: await signGet(t.peaks_key),
+        wavUrl: t.wav_key && (await signGet(t.wav_key)),
+        wavBytes: t.wav_bytes,
       })),
     ),
     urlsExpireAt: new Date(Date.now() + URL_TTL_SEC * 1000).toISOString(),
