@@ -15,6 +15,8 @@ export type Options = { dryRun?: boolean; keepTemp?: boolean };
 const ENV_VARS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'ADMIN_API_TOKEN', 'APP_URL'];
 const USAGE = `Usage: pnpm ingest <setlist folder or song folder> [--dry-run] [--keep-temp] [--help]`;
 const CUES = SLOT_DEFAULT_NAMES.CUES;
+const CUES_DIR = '_cues';
+const CUE_FILES = /\.(wav|aiff?|mp3|m4a)$/i;
 
 function checkEnv(): void {
   const unset = ENV_VARS.filter((v) => !process.env[v]);
@@ -29,6 +31,18 @@ async function readSetlist(dir: string): Promise<string[] | null> {
 
 type Upload = { key: string; file: string; contentType: string };
 
+async function uploadChanged(uploads: Upload[]): Promise<void> {
+  const client = makeClient(process.env);
+  const bucket = process.env.R2_BUCKET!;
+  for (const u of uploads) {
+    const body = await fs.readFile(u.file);
+    const hash = sha256(body);
+    if ((await remoteHash(client, bucket, u.key)) === hash) continue;
+    await put(client, bucket, u.key, body, u.contentType, hash);
+    console.log(`put  ${u.key}`);
+  }
+}
+
 /** File name without extension (see nameKey) -> path, for the files that match. */
 async function filesIn(dir: string, ext: RegExp): Promise<Map<string, string>> {
   if (!existsSync(dir)) return new Map();
@@ -39,7 +53,7 @@ async function filesIn(dir: string, ext: RegExp): Promise<Map<string, string>> {
 /** ST-8: cues.mid plus the samples in _cues ("36 Verse.wav" = MIDI note 36). Returns the notes that have no sample. */
 // ponytail: velocity and note length are ignored, and a tempo offset set in the admin does not move the cues.
 async function renderCues(midi: string, samplesDir: string, map: TempoMap, durationSec: number, raw: string, out: string): Promise<number[]> {
-  const files = await filesIn(samplesDir, /\.(wav|aiff?|mp3|m4a)$/i);
+  const files = await filesIn(samplesDir, CUE_FILES);
   const byNote = new Map([...files].flatMap(([name, file]) => (/^\d+/.test(name) ? [[Number.parseInt(name, 10), file] as const] : [])));
   const timeline = createTimeline(map);
   const notes = midiNotes(await fs.readFile(midi));
@@ -103,7 +117,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     const missing = tempoMid ? [] : ['tempo.mid'];
     if (cuesMid && tempoMid && longestSec > 0 && !wavs.has(nameKey(CUES))) {
       const out = path.join(tmp, 'cues.wav');
-      const samplesDir = path.join(path.dirname(path.resolve(folder)), '_cues');
+      const samplesDir = path.join(path.dirname(path.resolve(folder)), CUES_DIR);
       const noSample = await renderCues(cuesMid, samplesDir, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
       missing.push(...noSample.map((n) => `cue sample ${n}`));
       wavs.set(nameKey(CUES), out);
@@ -192,19 +206,11 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     if (!opts.dryRun) {
       // 6. upload what changed
       // ponytail: files of a renamed or removed stem stay in the bucket; delete them by hand if space matters.
-      const env = process.env;
-      const client = makeClient(env);
-      for (const u of uploads) {
-        const body = await fs.readFile(u.file);
-        const hash = sha256(body);
-        if ((await remoteHash(client, env.R2_BUCKET!, u.key)) === hash) continue;
-        await put(client, env.R2_BUCKET!, u.key, body, u.contentType, hash);
-        console.log(`put  ${u.key}`);
-      }
+      await uploadChanged(uploads);
       // 7. register
       const res = await fetch(`${appUrl}/api/admin/import`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${env.ADMIN_API_TOKEN}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${process.env.ADMIN_API_TOKEN}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(manifest),
       });
       if (!res.ok) throw new Error(`import failed: HTTP ${res.status}\n${await res.text()}`);
@@ -278,9 +284,12 @@ async function main(): Promise<void> {
     }
   }
   if (!dryRun && folders[0] !== root) {
-    // ST-2: a copy next to the songs. The app takes the order from the import above.
-    const body = await fs.readFile(path.join(root, SETLIST_FILE));
-    await put(makeClient(process.env), process.env.R2_BUCKET!, SETLIST_FILE, body, 'text/plain; charset=utf-8', sha256(body));
+    // ST-2: copies next to the songs. The app itself does not read them: order and cues are part of each song's import.
+    const samples = await filesIn(path.join(root, CUES_DIR), CUE_FILES);
+    await uploadChanged([
+      { key: SETLIST_FILE, file: path.join(root, SETLIST_FILE), contentType: 'text/plain; charset=utf-8' },
+      ...[...samples.values()].map((file) => ({ key: `${CUES_DIR}/${path.basename(file)}`, file, contentType: file.endsWith('.m4a') ? 'audio/mp4' : 'application/octet-stream' })),
+    ]);
   }
   if (failed.length) throw new Error(`not imported: ${failed.join(', ')}`);
 }

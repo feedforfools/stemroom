@@ -12,8 +12,8 @@ It uploads only what changed. You can also give it one song folder.
 My Setlist/
   setlist.txt         the song order
   _cues/
-    36 Verse.wav
-    37 Chorus.wav
+    48 VERSE.m4a
+    52 CHORUS.m4a
   Dream Big/
     song.yaml
     midi/
@@ -27,7 +27,7 @@ My Setlist/
     song.yaml
 ```
 
-R2 has the same folders, one per song at the root (`dream-big/`), and a copy of `setlist.txt`.
+R2 has the same folders, one per song at the root (`dream-big/`), and copies of `setlist.txt` and `_cues/`.
 
 ## setlist.txt
 
@@ -79,6 +79,18 @@ You do not make compressed files: the command makes AAC (256 kbps stereo, 128 kb
 
 ## Cue samples
 
-The mapping is the file name: `36 Verse.wav` plays on MIDI note 36. Use the number, not the note name: 60 is C3 in some programs and C4 in others. The samples are shared by all songs. The command mixes them into one "Cues" track, with its own volume and mute. Velocity and note length do not matter. A note with no sample shows as "cue sample 40" in the missing list.
+The mapping is the file name: `48 VERSE.m4a` plays on MIDI note 48. The numbers come from the Logic instrument `Cues.exs`, where C3 is 60:
+
+| Notes | Cues |
+| --- | --- |
+| 29–36 (F0–C1) | ONE, ONE 6_8, TWO, TWO 6_8, THREE, THREE 6_8, FOUR, FOUR 6_8 |
+| 47–56 (B1–G#2) | INTRO, VERSE, VERSE 2, PRE CHORUS, BREAK, CHORUS, BRIDGE, SOLO, OUTRO, END |
+| 60–65 (C3–F3) | BASS, DRUMS, GUITAR, KEYS, BAND, FULL BAND |
+
+To add a cue, put a file with a free number in `_cues/` (WAV, AIFF, MP3 or M4A). The samples are shared by all songs. The command mixes them into one "Cues" track, with its own volume and mute. Velocity and note length do not matter. A note with no sample shows as "cue sample 40" in the missing list.
 
 After you change a sample, run the command again.
+
+## Click
+
+You do not supply a click. The player makes it from `tempo.mid`: a higher, louder sound on beat 1 of each bar and a lower one on the other beats (each eighth in 6/8). It follows every tempo and time signature change.

@@ -455,10 +455,11 @@ The admin keeps one setlist folder on the computer and runs `pnpm ingest <setlis
 ### R2 bucket
 
 - **ST-1 (MUST)**: The bucket is private. Public access and the `r2.dev` domain stay off.
-- **ST-2 (MUST)**: Each root folder is one song. It mirrors the local song folder; the folder name is the slug. The only file at the root is a copy of `setlist.txt`:
+- **ST-2 (MUST)**: Each root folder is one song. It mirrors the local song folder; the folder name is the slug. Next to the songs are copies of `setlist.txt` and of the cue samples; the app does not read them:
 
 ```
 setlist.txt
+_cues/48 VERSE.m4a
 dream-big/song.yaml
 dream-big/midi/tempo.mid
 dream-big/midi/cues.mid
@@ -488,7 +489,7 @@ dream-big/peaks/Lead vocal.peaks
 ```
 My Setlist/
   setlist.txt                song folder names in order, one per line; # starts a comment
-  _cues/                     36 Verse.wav, 37 Chorus.wav, …
+  _cues/                     48 VERSE.m4a, 52 CHORUS.m4a, …
   Dream Big/
     song.yaml
     midi/                    tempo.mid, cues.mid (optional)
