@@ -13,15 +13,15 @@ const subscribe = (cb: () => void) => {
 };
 const read = () => {
   try {
-    return localStorage.getItem(KEY) === '1';
+    return localStorage.getItem(KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 };
 
 // CM-9: the panel's collapsed state survives reloads.
 export function useCollapsed(): [boolean, (v: boolean) => void] {
-  const collapsed = useSyncExternalStore(subscribe, read, () => false);
+  const collapsed = useSyncExternalStore(subscribe, read, () => true);
   const set = (v: boolean) => {
     try {
       localStorage.setItem(KEY, v ? '1' : '0');

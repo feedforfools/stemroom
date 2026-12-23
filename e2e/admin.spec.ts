@@ -14,9 +14,40 @@ test('flow 10: the admin logs in and adds a member', async ({ page }) => {
   await expect(page.getByLabel(`Name of ${name}`, { exact: true })).toBeVisible();
   await expect(page.getByLabel(`Short name of ${name}`, { exact: true })).toHaveValue(shortName);
 
+  const keys = page.getByRole('group', { name: `Roles of ${name}` }).getByRole('checkbox', { name: 'keys' });
+  await keys.check();
+  await page.getByRole('button', { name: `Save ${name}`, exact: true }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(keys).toBeChecked();
+
   // The new member can be picked on /who.
   await page.goto('/who');
   await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+});
+
+test('the track editor saves pan changes and fits the viewport', async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.goto('/admin/songs');
+  await page.getByRole('link', { name: SONG_TITLE, exact: true }).click();
+  const tracks = page.getByRole('region', { name: 'Tracks' });
+  const pan = tracks.getByLabel('Default pan of Lead vocal', { exact: false });
+  const original = await pan.inputValue();
+  const changed = original === '20' ? '-20' : '20';
+  const save = async (value: string) => {
+    await pan.fill(value);
+    await tracks.getByRole('button', { name: 'Save Lead vocal' }).click();
+    await expect(tracks.getByText('Saved', { exact: true })).toBeVisible();
+  };
+  expect(await tracks.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  try {
+    await save(changed);
+    await page.reload();
+    await expect(pan).toHaveValue(changed);
+  } finally {
+    await page.reload();
+    if ((await pan.inputValue()) !== original) await save(original);
+  }
 });
 
 test('flow 10: the admin reorders the setlist', async ({ page }) => {

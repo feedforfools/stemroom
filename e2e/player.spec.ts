@@ -17,10 +17,10 @@ import {
   withMixer,
 } from './helpers.ts';
 
-/** Reads the on-screen clock ("mm:ss.s") in seconds. */
+/** Reads the on-screen clock ("mm:ss.ss") in seconds. */
 async function clockSec(page: Page): Promise<number> {
   const text = (await page.getByLabel('Position').innerText()).trim();
-  const m = /^(\d+):(\d+\.\d)/.exec(text);
+  const m = /^(\d+):(\d+\.\d{2})/.exec(text);
   if (!m) throw new Error(`unexpected clock text: ${text}`);
   return Number(m[1]) * 60 + Number(m[2]);
 }
@@ -35,8 +35,8 @@ test('flow 2: pick a member; the setlist shows the fixture song; waveforms show 
   await expect(page).toHaveURL(/\/songs\/fixture-song$/);
 
   // Waveforms first: the lane canvases are there while the audio is still loading (or just loaded).
-  const canvases = page.locator('canvas'); // lanes are aria-hidden canvases: LV, KEYS, BASS, DRUMS and CLICK
-  await expect(canvases).toHaveCount(5);
+  const canvases = page.locator('canvas[data-stem]'); // LV, KEYS, BASS, DRUMS
+  await expect(canvases).toHaveCount(4);
   await expect(canvases.first()).toBeVisible();
   // The peaks are drawn: some pixel of the first lane canvas is painted.
   await expect
@@ -106,7 +106,7 @@ test('flow 4: mute, solo and fader changes come back after a reload (MIX-6)', as
   await page.getByRole('button', { name: 'Mute Keys' }).click();
   await page.getByRole('button', { name: 'Solo Drums' }).click();
   await withMixer(page, async (scope) => {
-    await scope.getByRole('slider', { name: 'Lead vocal volume' }).fill('-12');
+    await scope.getByRole('slider', { name: 'Lead vocal volume' }).press('End');
   });
   await saved;
   // The debounce may split the save in two PUTs; wait until the last edit is certainly sent.
@@ -118,7 +118,7 @@ test('flow 4: mute, solo and fader changes come back after a reload (MIX-6)', as
   await expect(page.getByRole('button', { name: 'Solo Drums' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Mute Bass' })).toHaveAttribute('aria-pressed', 'false');
   await withMixer(page, async (scope) => {
-    await expect(scope.getByRole('slider', { name: 'Lead vocal volume' })).toHaveValue('-12');
+    await expect(scope.getByRole('slider', { name: 'Lead vocal volume' })).toHaveAttribute('aria-valuetext', '+6.0 dB');
   });
 });
 
@@ -147,7 +147,12 @@ test('flow 6: a drag on the ruler makes a loop that snaps to whole bars, and the
   await expect(loop).toBeEnabled();
   await expect(loop).toHaveAttribute('aria-pressed', 'true');
 
-  // Phones keep the bar fields in the Mixer sheet.
+  const highlight = page.getByRole('group', { name: 'Song overview' }).locator('[data-loop]');
+  await expect(highlight).toHaveAttribute('data-loop', 'active');
+  await loop.click();
+  await expect(highlight).toHaveAttribute('data-loop', 'inactive');
+  await loop.click();
+  await expect(page.getByRole('spinbutton', { name: 'Loop from bar' })).toHaveCount(0);
   await withMixer(page, async (scope) => {
     const from = scope.getByRole('spinbutton', { name: 'Loop from bar' });
     const to = scope.getByRole('spinbutton', { name: 'Loop to bar' });
@@ -158,4 +163,46 @@ test('flow 6: a drag on the ruler makes a loop that snaps to whole bars, and the
     expect(b).toBeGreaterThan(a);
     expect(b).toBeLessThanOrEqual(5);
   });
+});
+
+test('the overview stays at song scale while zoomed and its section controls seek and loop', async ({ page }) => {
+  await signInAs(page, await createMember('Overview'));
+  await openSong(page);
+  await waitReady(page);
+  const overview = page.getByRole('group', { name: 'Song overview' });
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await overview.getByRole('button', { name: 'Jump to Verse' }).click();
+  await expect.poll(() => position(page)).toBeCloseTo(9.6, 1);
+  await expect(page.locator('[data-lcd=section]')).toHaveText('Verse');
+  const waveform = overview.locator('canvas');
+  const box = (await waveform.boundingBox())!;
+  await waveform.click({ position: { x: box.width / 4, y: box.height / 2 } });
+  await expect.poll(() => position(page)).toBeCloseTo(SONG_SEC / 4, 0);
+  await overview.getByRole('button', { name: 'Loop Intro' }).click();
+  await expect(page.getByRole('button', { name: 'Loop', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the toolbar and compact mixer share guide settings without adding guide lanes', async ({ page }) => {
+  await signInAs(page, await createMember('Guides'));
+  await openSong(page);
+  await waitReady(page);
+  await expect(page.locator('.daw-channel')).toHaveCount(4);
+  const click = page.getByRole('button', { name: 'Click', exact: true });
+  const count = page.getByRole('button', { name: 'Count-in', exact: true });
+  await count.click();
+  await expect(count).toHaveAttribute('aria-pressed', 'false');
+  await click.click();
+  await withMixer(page, async (panel) => {
+    const guides = panel.getByRole('group', { name: 'Click and count-in' });
+    await expect(guides.getByRole('button', { name: 'Mute Click' })).toHaveAttribute('aria-pressed', 'true');
+    await guides.getByRole('button', { name: 'Mute Click' }).click();
+    const length = guides.getByLabel('Count-in length');
+    await length.selectOption('2');
+    await expect(length).toHaveValue('2');
+    await guides.getByRole('slider', { name: 'Click volume' }).press('End');
+    await expect(guides.getByRole('slider', { name: 'Count volume' })).toHaveAttribute('aria-valuetext', '0.0 dB');
+    await expect(guides.getByRole('slider', { name: 'Click volume' })).toHaveAttribute('aria-valuetext', '+6.0 dB');
+  });
+  await expect(click).toHaveAttribute('aria-pressed', 'true');
+  await expect(count).toHaveAttribute('aria-pressed', 'false');
 });

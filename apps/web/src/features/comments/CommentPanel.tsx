@@ -140,25 +140,17 @@ export default function CommentPanel(p: PanelProps) {
   );
 
   if (p.variant === 'sheet') return body;
+  if (collapsed) return null;
   return (
-    <aside aria-label={t.title} className={`flex shrink-0 flex-col overflow-y-auto border-l border-line bg-surface ${collapsed ? 'w-11' : 'w-[340px]'}`}>
-      {collapsed ? (
-        <button type="button" aria-label={t.openPanel(p.openCount)} className="btn-ghost h-auto flex-col gap-1 py-2" onClick={() => setCollapsed(false)}>
-          <Icon name="comment" />
-          <span aria-hidden className="font-mono text-[11px] tabular-nums">{p.openCount}</span>
+    <aside aria-label={t.title} className="flex w-[min(340px,40vw)] shrink-0 flex-col overflow-y-auto border-l border-line bg-surface">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
+        <h2 className="text-[13px] font-semibold">{t.title}</h2>
+        <span className="rounded-full bg-surface-2 px-2 text-[11px] tabular-nums">{p.openCount}</span>
+        <button type="button" aria-label={t.closePanel} className="btn-ghost ml-auto" onClick={() => setCollapsed(true)}>
+          <Icon name="chevronRight" />
         </button>
-      ) : (
-        <>
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
-            <h2 className="text-[13px] font-semibold">{t.title}</h2>
-            <span className="rounded-full bg-surface-2 px-2 text-[11px] tabular-nums">{p.openCount}</span>
-            <button type="button" aria-label={t.closePanel} className="btn-ghost ml-auto" onClick={() => setCollapsed(true)}>
-              <Icon name="chevronRight" />
-            </button>
-          </div>
-          {body}
-        </>
-      )}
+      </div>
+      {body}
     </aside>
   );
 }

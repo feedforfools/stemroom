@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import Icon from '@/features/ui/Icon';
 import { en } from '@/i18n/en';
 
-export function WhoButtons({ members }: { members: { id: string; name: string; color: string }[] }) {
+export function WhoButtons({ members }: { members: { id: string; name: string; color: string; roles: string[] }[] }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
@@ -25,18 +26,19 @@ export function WhoButtons({ members }: { members: { id: string; name: string; c
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-2">
+      <div className="border-t border-line">
         {members.map((m) => (
           <button
             key={m.id}
             type="button"
             onClick={() => pick(m.id)}
-            className="flex h-20 flex-col items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 hover:border-line-strong hover:bg-surface-3"
+            className="selection-row"
+            aria-label={m.name}
           >
-            <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full text-[14px] font-bold text-black" style={{ background: m.color }}>
-              {m.name.slice(0, 1)}
-            </span>
-            <span className="text-[13px] font-medium">{m.name}</span>
+            <span className="size-3 shrink-0 rounded-full" style={{ background: m.color }} />
+            <span className="min-w-0 flex-1 break-words">{m.name}</span>
+            <span className="label max-w-[42%] text-right">{m.roles.join(' / ')}</span>
+            <Icon name="arrow" size={19} />
           </button>
         ))}
       </div>

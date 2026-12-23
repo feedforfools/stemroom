@@ -16,8 +16,8 @@ const DEBOUNCE_MS = 300;
 function Table({ title, heads, rows }: { title: string; heads: string[]; rows: string[][] }) {
   return (
     <div className="overflow-x-auto">
-      <table className="text-left text-[13px]">
-        <caption className="pb-1 text-left text-[13px] font-medium">{title}</caption>
+      <table className="w-full text-left text-[13px]">
+        <caption className="pb-3 text-left font-semibold text-cycle">{title}</caption>
         <thead>
           <tr>
             {heads.map((h) => (
@@ -153,17 +153,17 @@ export default function TempoPanel({
   }
 
   return (
-    <section aria-labelledby="tempo-h" className="panel flex flex-col gap-4 p-4">
-      <h2 id="tempo-h" className="text-[15px] font-semibold">
+    <section aria-labelledby="tempo-h" className="admin-section">
+      <h2 id="tempo-h" className="section-title">
         {t.title}
       </h2>
-      <div className="flex flex-wrap items-start gap-6">
+      <div className="grid gap-6 sm:grid-cols-3">
         <Table title={t.tempos} heads={[t.position, t.bpm]} rows={tempos} />
         <Table title={t.signatures} heads={[t.bar, t.signature]} rows={sigs} />
         <Table title={t.markers} heads={[t.position, t.markerName]} rows={markers} />
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
+      <div className="flex flex-wrap items-end gap-3 pt-2">
+        <label className="w-36 max-w-full">
           {t.offsetLabel}
           <input
             type="number"

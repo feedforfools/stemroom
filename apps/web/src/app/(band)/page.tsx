@@ -11,34 +11,50 @@ export const dynamic = 'force-dynamic';
 export default async function Home() {
   const member = await activeMemberFromToken((await cookies()).get('member')?.value);
   const songs = await listSongs(member?.id ?? null);
+  const duration = songs.reduce((sum, s) => sum + s.durationSec, 0);
+  const t = en.setlist;
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-6">
-      <div className="mb-4 flex items-baseline gap-3">
-        <h1 className="text-[20px] font-semibold tracking-tight">{en.setlist.title}</h1>
-        {songs.length > 0 && <span className="text-[13px] text-fg-muted tabular-nums">{songs.length}</span>}
+    <main className="workspace">
+      <div className="page-heading">
+        <h1 className="page-title">{t.title}</h1>
+        <dl className="set-stats">
+          <div><dt className="label">{en.admin.songs}</dt><dd>{String(songs.length).padStart(2, '0')}</dd></div>
+          <div><dt className="label">{t.total}</dt><dd className="text-accent">{formatDuration(duration)}</dd></div>
+        </dl>
       </div>
-      <div className="panel divide-y divide-line overflow-hidden">
-        {songs.length === 0 && <p className="p-8 text-center text-fg-muted">{en.setlist.empty}</p>}
-        {songs.map((s) => (
-          <Link key={s.id} href={`/songs/${s.slug}`} className="flex h-14 items-center gap-3 px-4 transition-colors hover:bg-surface-2">
-            <span className="w-6 shrink-0 text-right font-mono text-[12px] text-fg-subtle">{s.setlistPosition}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-medium">{s.title}</span>
-              {s.artist && <span className="block truncate text-[12px] text-fg-muted">{s.artist}</span>}
-            </span>
-            {s.key && <span className="rounded bg-surface-2 px-1.5 font-mono text-[11px]">{s.key}</span>}
-            <span className="font-mono text-[12px] text-fg-muted tabular-nums">{formatDuration(s.durationSec)}</span>
-            {s.openThreads > 0 && (
-              <span aria-label={en.setlist.openComments(s.openThreads)} className="flex items-center gap-1 rounded-full bg-accent/15 px-2 text-[11px] text-accent">
-                <Icon name="comment" size={12} />
-                {s.openThreads}
-              </span>
-            )}
-            {s.hasUnseen && <span role="img" aria-label={en.setlist.unseen} className="h-2 w-2 rounded-full bg-accent" />}
-            <Icon name="chevronRight" className="text-fg-subtle" />
-          </Link>
-        ))}
-      </div>
+      {songs.length === 0 ? <p className="empty">{t.empty}</p> : (
+        <>
+          <div className="set-row label" aria-hidden>
+            <span>#</span><span>{t.song}</span><span className="max-sm:hidden">{en.admin.song.artist}</span>
+            <span>{en.player.key}</span><span>{en.player.time}</span><Icon name="comment" />
+          </div>
+          <ol>
+            {songs.map((s) => (
+              <li key={s.id}>
+                <Link href={`/songs/${s.slug}`} className="set-row">
+                  <span className="font-mono text-xs text-fg-subtle">{String(s.setlistPosition).padStart(2, '0')}</span>
+                  <span className="min-w-0">
+                    <strong className="block break-words">{s.title}</strong>
+                    {s.artist && <span className="block break-words text-sm text-fg-muted sm:hidden">{s.artist}</span>}
+                  </span>
+                  <span className="min-w-0 break-words text-fg-muted max-sm:hidden">{s.artist}</span>
+                  <span className="break-words font-mono text-cycle">{s.key || '—'}</span>
+                  <span className="font-mono">{formatDuration(s.durationSec)}</span>
+                  <span className="flex items-center gap-1 font-mono text-sm text-fg-muted">
+                    {s.openThreads > 0 && (
+                      <span role="img" aria-label={t.openComments(s.openThreads)} className="flex items-center gap-1">
+                        <Icon name="comment" size={15} className="max-sm:hidden" />{s.openThreads}
+                      </span>
+                    )}
+                    {s.hasUnseen && <span role="img" aria-label={t.unseen} className="size-1.5 shrink-0 rounded-full bg-accent" />}
+                  </span>
+                  <Icon name="arrow" size={20} className="text-fg-subtle max-sm:hidden" />
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </main>
   );
 }

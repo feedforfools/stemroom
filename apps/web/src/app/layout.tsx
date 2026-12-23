@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { en } from "@/i18n/en";
 import { themeScript } from "@/features/theme/script";
 import "./globals.css";
+import "./screens.css";
 
 // Self-hosted by Next at build time: no request to Google from the browser.
 const sans = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#17191d",
+  themeColor: "#101010",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -92,11 +92,8 @@ export async function openSong(page: Page): Promise<void> {
 }
 
 // ---- timeline geometry ----
-// The ruler and the lanes have no accessible names. Lanes are located by their <canvas> (aria-hidden, tag selector),
-// the ruler by the "Global" row label, which sits directly under the 48 px ruler.
-
 export async function laneBox(page: Page, index: number) {
-  const canvas = page.locator('canvas').nth(index);
+  const canvas = page.locator('canvas[data-stem]').nth(index);
   await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
   if (!box) throw new Error(`canvas ${index} has no box`);
@@ -104,12 +101,10 @@ export async function laneBox(page: Page, index: number) {
 }
 
 export async function rulerBox(page: Page) {
-  const lanes = await laneBox(page, 0);
-  const label = page.locator('div').filter({ hasText: /^Global$/ });
-  await label.scrollIntoViewIfNeeded();
-  const g = await label.boundingBox();
-  if (!g) throw new Error('Global row has no box');
-  return { x: lanes.x, width: lanes.width, y: g.y - 24 };
+  const ruler = page.locator('[data-ruler]');
+  const box = await ruler.boundingBox();
+  if (!box) throw new Error('Ruler has no box');
+  return { x: box.x, width: box.width, y: box.y + box.height / 2 };
 }
 
 export const SONG_SEC = 30;
@@ -134,18 +129,16 @@ export async function dragLane(page: Page, laneIndex: number, fromSec: number, t
   await drag(page, { x: b.x, width: b.width, y: b.y + b.height / 2 }, fromSec, toSec);
 }
 
-// ---- mixer: on phones the faders live in the Mixer sheet ----
-
-export async function withMixer<T>(page: Page, fn: (scope: Page | Locator) => Promise<T>): Promise<T> {
-  if (!isPhone(page)) return fn(page);
+// The mixer is a bottom panel on desktop and a full sheet on phones.
+export async function withMixer<T>(page: Page, fn: (scope: Locator) => Promise<T>): Promise<T> {
+  const panel = page.getByRole(isPhone(page) ? 'dialog' : 'region', { name: 'Mixer', exact: true });
   await page.getByRole('button', { name: 'Mixer', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Mixer' });
-  await expect(sheet).toBeVisible();
+  await expect(panel).toBeVisible();
   try {
-    return await fn(sheet);
+    return await fn(panel);
   } finally {
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(sheet).toBeHidden();
+    await panel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(panel).toBeHidden();
   }
 }
 
@@ -154,13 +147,12 @@ export async function withMixer<T>(page: Page, fn: (scope: Page | Locator) => Pr
 export async function openComments(page: Page): Promise<Locator> {
   if (isPhone(page)) {
     const sheet = page.getByRole('dialog', { name: 'Comments' });
-    if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Comments \(\d+\)$/ }).click();
+    if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Open comments/ }).click();
     await expect(sheet).toBeVisible();
     return sheet;
   }
   const aside = page.getByRole('complementary', { name: 'Comments' });
-  const expand = page.getByRole('button', { name: /^Open comments/ });
-  if (await expand.isVisible()) await expand.click();
+  if (!(await aside.isVisible())) await page.getByRole('button', { name: /^Open comments/ }).click();
   await expect(aside.getByRole('button', { name: '+ New comment' })).toBeVisible();
   return aside;
 }
@@ -185,7 +177,7 @@ export async function postDraft(scope: Locator, body: string): Promise<void> {
   await composer.getByLabel('Comment', { exact: true }).fill(body);
   await composer.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(composer).toBeHidden();
-  await expect(threadButton(scope, body)).toBeVisible();
+  await expect(commentItem(scope, body)).toBeVisible();
 }
 
 /** Makes `page` re-poll the comments now. Chromium specs wait for the real 30 s poll instead. */

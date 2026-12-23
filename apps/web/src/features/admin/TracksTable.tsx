@@ -61,21 +61,22 @@ function TrackRow({
 
   const who = saved.displayName;
   return (
-    <tr className="border-t border-line">
-      <td className="p-2">
-        <div className="flex gap-1">
-          <button type="button" className="btn-icon" aria-label={t.moveUp(who)} disabled={moving || position === 0} onClick={() => onMove(-1)}>
-            <Icon name="chevronRight" className="-rotate-90" />
-          </button>
-          <button type="button" className="btn-icon" aria-label={t.moveDown(who)} disabled={moving || position === count - 1} onClick={() => onMove(1)}>
-            <Icon name="chevronRight" className="rotate-90" />
-          </button>
-        </div>
-      </td>
-      <td className="p-2">
-        <input aria-label={t.nameLabel(who)} value={name} onChange={(e) => clear(setName)(e.target.value)} className={`${field} w-40`} />
-      </td>
-      <td className="p-2">
+    <li className="track-editor">
+      <div className="track-order">
+        <span className="font-mono text-xs text-fg-muted">{String(position + 1).padStart(2, '0')}</span>
+        <button type="button" className="btn-icon" aria-label={t.moveUp(who)} disabled={moving || position === 0} onClick={() => onMove(-1)}>
+          <Icon name="chevronRight" className="-rotate-90" />
+        </button>
+        <button type="button" className="btn-icon" aria-label={t.moveDown(who)} disabled={moving || position === count - 1} onClick={() => onMove(1)}>
+          <Icon name="chevronRight" className="rotate-90" />
+        </button>
+      </div>
+      <label>
+        <span className="label">{t.name}</span>
+        <input aria-label={t.nameLabel(who)} value={name} onChange={(e) => clear(setName)(e.target.value)} className={field} />
+      </label>
+      <label>
+        <span className="label">{t.role}</span>
         <select aria-label={t.roleLabel(who)} value={role} onChange={(e) => clear(setRole)(e.target.value as InstrumentRole)} className={`${field} capitalize`}>
           {InstrumentRole.options.map((r) => (
             <option key={r} value={r}>
@@ -83,8 +84,9 @@ function TrackRow({
             </option>
           ))}
         </select>
-      </td>
-      <td className="p-2">
+      </label>
+      <label>
+        <span className="label">{t.color}</span>
         <input
           type="color"
           aria-label={t.colorLabel(who)}
@@ -92,8 +94,9 @@ function TrackRow({
           onChange={(e) => clear(setColor)(e.target.value)}
           className={colorInput}
         />
-      </td>
-      <td className="p-2">
+      </label>
+      <label>
+        <span className="label">{t.gain}</span>
         <input
           type="number"
           step={0.5}
@@ -102,10 +105,11 @@ function TrackRow({
           aria-label={t.gainLabel(who)}
           value={gain}
           onChange={(e) => clear(setGain)(e.target.value)}
-          className={`${field} w-24`}
+          className={`${field} font-mono`}
         />
-      </td>
-      <td className="p-2">
+      </label>
+      <label>
+        <span className="label">{t.pan}</span>
         <input
           type="number"
           step={1}
@@ -114,25 +118,23 @@ function TrackRow({
           aria-label={t.panLabel(who)}
           value={pan}
           onChange={(e) => clear(setPan)(e.target.value)}
-          className={`${field} w-24`}
+          className={`${field} font-mono`}
         />
-      </td>
-      <td className="p-2 font-mono text-[11px] whitespace-nowrap text-fg-muted tabular-nums">{formatBytes(saved.bytes)}</td>
-      <td className="p-2 font-mono text-[11px] text-fg-muted tabular-nums">{saved.channels}</td>
-      <td className="p-2 font-mono text-[11px] whitespace-nowrap text-fg-muted tabular-nums">{formatTrackDuration(saved.durationSec)}</td>
-      <td className="p-2 font-mono text-[11px] whitespace-nowrap text-fg-muted tabular-nums">{formatDate(saved.importedAt)}</td>
-      <td className="p-2 font-mono text-[11px] text-fg-muted">
-        <span title={saved.contentHash}>{saved.contentHash.slice(0, 12)}</span>
-      </td>
-      <td className="p-2">
-        <div className="flex items-center gap-2">
-          <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={dirty ? primary : btn}>
-            {en.admin.save}
-          </button>
-          <NoteView note={note} />
-        </div>
-      </td>
-    </tr>
+      </label>
+      <div className="row-save">
+        <NoteView note={note} />
+        <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={dirty ? primary : btn}>
+          {en.admin.save}
+        </button>
+      </div>
+      <dl className="file-info">
+        <div><dt>{t.size}</dt><dd>{formatBytes(saved.bytes)}</dd></div>
+        <div><dt>{t.channels}</dt><dd>{saved.channels}</dd></div>
+        <div><dt>{t.duration}</dt><dd>{formatTrackDuration(saved.durationSec)}</dd></div>
+        <div><dt>{t.imported}</dt><dd>{formatDate(saved.importedAt)}</dd></div>
+        <div><dt>{t.hash}</dt><dd title={saved.contentHash}>{saved.contentHash.slice(0, 12)}</dd></div>
+      </dl>
+    </li>
   );
 }
 
@@ -166,8 +168,8 @@ export default function TracksTable({ tracks }: { tracks: AdminTrack[] }) {
   }
 
   return (
-    <section aria-labelledby="tracks-h" className="panel flex flex-col gap-2 p-4">
-      <h2 id="tracks-h" className="text-[15px] font-semibold">
+    <section aria-labelledby="tracks-h" className="admin-section">
+      <h2 id="tracks-h" className="section-title">
         {t.title}
       </h2>
       {error && (
@@ -178,26 +180,15 @@ export default function TracksTable({ tracks }: { tracks: AdminTrack[] }) {
       {list.length === 0 ? (
         <p className="text-[13px] text-fg-muted">{t.empty}</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[13px]">
-            <thead>
-              <tr>
-                {[t.order, t.name, t.role, t.color, t.gain, t.pan, t.size, t.channels, t.duration, t.imported, t.hash].map((h) => (
-                  <th key={h} className="label px-2 py-2 text-left">
-                    {h}
-                  </th>
-                ))}
-                <th className="px-2 py-2">
-                  <span className="sr-only">{en.admin.save}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((x, i) => (
-                <TrackRow key={x.id} track={x} position={i} count={list.length} busy={moving} onMove={(dir) => move(i, dir)} />
-              ))}
-            </tbody>
-          </table>
+        <div>
+          <div className="track-editor track-head label" aria-hidden>
+            {[t.order, t.name, t.role, t.color, t.gain, t.pan].map((h) => <span key={h}>{h}</span>)}
+          </div>
+          <ol>
+            {list.map((x, i) => (
+              <TrackRow key={x.id} track={x} position={i} count={list.length} busy={moving} onMove={(dir) => move(i, dir)} />
+            ))}
+          </ol>
         </div>
       )}
     </section>

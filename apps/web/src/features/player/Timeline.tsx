@@ -9,6 +9,7 @@ import Icon from '../ui/Icon.tsx';
 import { useThemeColors } from '../theme/theme.ts';
 import type { ThemeColors } from '../theme/theme.ts';
 import { shortcutAllowed } from './keys.ts';
+import Overview from './Overview.tsx';
 import TimelineLane from './TimelineLane.tsx';
 import Waveform, { drawGrid } from './Waveform.tsx';
 import type { Beat } from './Waveform.tsx';
@@ -21,7 +22,7 @@ const MIN_LABEL_PX = 34;
 const DRAG_PX = 4; // LP-1: movement beyond this on the ruler is a loop drag, not a seek; CM-3 the same on a lane
 const LONG_PRESS_MS = 500; // CM-3: touch
 const PRESS_TOLERANCE_PX = 10;
-const ROW = 'h-[72px]'; // same height as the track headers
+const ROW = 'daw-row';
 // ponytail: lanes are single canvases, so zoom stops where a canvas would pass 16384 device px;
 // draw only the visible window if longer songs need more zoom.
 const MAX_CANVAS_PX = 16384;
@@ -29,10 +30,9 @@ const MAX_CANVAS_PX = 16384;
 export type TimelineProps = {
   timeline: TempoTimeline;
   durationSec: number;
-  tracks: { slot: TrackSlot; name: string; color: string; peaks: Int8Array | null; audible: boolean; strip: ReactNode }[];
-  clickStrip: ReactNode;
-  countStrip: ReactNode;
-  clickAudible: boolean;
+  peaks: Partial<Record<TrackSlot, Int8Array>>;
+  tracks: { slot: TrackSlot; color: string; audible: boolean; strip: ReactNode }[];
+  overviewRef: RefObject<HTMLDivElement | null>;
   playheadRef: RefObject<HTMLDivElement | null>; // the lanes element; SongPlayer's frame loop sets its --ph (px)
   widthRef: RefObject<number>; // lane width in px, kept current for SongPlayer's frame loop
   followRef: RefObject<((x: number) => void) | null>; // keeps the playhead in view while playing
@@ -53,42 +53,26 @@ function GridLane({ beats, durationSec, colors }: { beats: Beat[]; durationSec: 
   return <canvas ref={useCanvas(draw)} aria-hidden className="absolute inset-0 h-full w-full" />;
 }
 
-function ClickLane({ beats, durationSec, audible, colors }: { beats: Beat[]; durationSec: number; audible: boolean; colors: ThemeColors }) {
-  const draw = useCallback(
-    (g: CanvasRenderingContext2D, w: number, h: number) => {
-      drawGrid(g, w, h, beats, durationSec, colors);
-      for (const b of beats) {
-        const x = Math.round(timeToX(b.sec, w, durationSec));
-        g.fillStyle = b.isDownbeat ? colors.fg : colors.fgMuted;
-        const len = b.isDownbeat ? h * 0.56 : h * 0.28;
-        g.fillRect(x, (h - len) / 2, 2, len);
-      }
-    },
-    [beats, durationSec, colors],
-  );
-  return <canvas ref={useCanvas(draw)} aria-hidden className="absolute inset-0 h-full w-full" style={{ opacity: audible ? 1 : 0.35 }} />;
-}
-
 function Ruler({ beats, durationSec, barStep, colors }: { beats: Beat[]; durationSec: number; barStep: number; colors: ThemeColors }) {
   const draw = useCallback(
     (g: CanvasRenderingContext2D, w: number, h: number) => {
       const showBeats = beats.length > 0 && w / beats.length >= 6;
-      g.font = '500 10px ui-monospace, monospace';
+      g.font = '500 13px ui-monospace, monospace';
       g.textBaseline = 'top';
       for (const b of beats) {
         const x = Math.round(timeToX(b.sec, w, durationSec));
         if (b.isDownbeat) {
           const bar = b.bar;
-          const labelled = (bar - 1) % barStep === 0;
+          const labelled = (bar - 1) % barStep === 0 && x + 24 <= w;
           g.fillStyle = labelled ? colors.fgSubtle : colors.lineStrong;
-          g.fillRect(x, labelled ? 0 : h * 0.45, 1, h);
+          g.fillRect(x, labelled ? h - 10 : h - 5, 1, h);
           if (labelled) {
             g.fillStyle = colors.fgMuted;
-            g.fillText(String(bar), x + 4, 3);
+            g.fillText(String(bar).padStart(2, '0'), x + 5, h - 24);
           }
         } else if (showBeats) {
           g.fillStyle = colors.lineStrong;
-          g.fillRect(x, h * 0.7, 1, h * 0.3);
+          g.fillRect(x, h - 5, 1, 5);
         }
       }
     },
@@ -99,7 +83,7 @@ function Ruler({ beats, durationSec, barStep, colors }: { beats: Beat[]; duratio
 
 // Layout of plan section 10, DAW style: sticky track headers on the left, sticky ruler on top,
 // lanes that zoom (Cmd/Ctrl + scroll, pinch on a trackpad, -/+ keys or buttons) and scroll sideways.
-export default function Timeline({ timeline, durationSec, tracks, clickStrip, countStrip, clickAudible, playheadRef, widthRef, followRef, onSeek, loop, loopOn, snap, onToggleSnap, onLoop, laneOverlay, commentDraft, onCommentDraft }: TimelineProps) {
+export default function Timeline({ timeline, durationSec, tracks, peaks, overviewRef, playheadRef, widthRef, followRef, onSeek, loop, loopOn, snap, onToggleSnap, onLoop, laneOverlay, commentDraft, onCommentDraft }: TimelineProps) {
   const colors = useThemeColors();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -180,7 +164,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
 
   const beats = useMemo(() => timeline.beatsBetween(0, durationSec), [timeline, durationSec]);
   const downbeats = useMemo(() => beats.filter((b) => b.isDownbeat), [beats]);
-  const markers = useMemo(() => timeline.markers(), [timeline]);
+  const markers = useMemo(() => timeline.markers().filter((m) => m.sec < durationSec), [timeline, durationSec]);
   const barStep = useMemo(() => {
     const pxPerBar = downbeats.length > 0 ? width / downbeats.length : width;
     let step = 1;
@@ -213,7 +197,7 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
 
   // LP-5: from this marker to the next one (or the song end)
   const loopSection = (i: number) => {
-    const startSec = markers[i]!.sec;
+    const startSec = Math.max(0, markers[i]!.sec);
     const endSec = markers[i + 1]?.sec ?? durationSec;
     if (endSec > startSec) onLoop({ startSec, endSec }, true);
   };
@@ -323,7 +307,9 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
     onPointerCancel: endPress,
   });
   const renderLane = (key: string, lane: CommentTrackSlot | null, children: ReactNode, className = ROW) => {
-    const d = laneDrag ?? commentDraft;
+    const selection = laneDrag ?? commentDraft;
+    // Click comments share the global lane now that only stems get rows.
+    const d = selection?.lane === 'CLICK' ? { ...selection, lane: null } : selection;
     const x = d ? X(d.region.startSec) : 0;
     const w = d ? X(d.region.endSec) - x : 0;
     return (
@@ -345,134 +331,122 @@ export default function Timeline({ timeline, durationSec, tracks, clickStrip, co
 
   const zoomed = Math.min(zoom, maxZoom);
   return (
-    <div ref={scrollerRef} className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-bg">
-      <div className="flex min-h-full w-max min-w-full">
-        <div ref={headerRef} className="sticky left-0 z-30 w-[136px] shrink-0 border-r border-line bg-surface shadow-[2px_0_8px_rgb(0_0_0/0.25)] md:w-[264px]">
-          <div className="sticky top-0 z-10 flex h-12 items-center gap-1 border-b border-line bg-surface px-2">
-            <button type="button" className="btn-icon on-accent" aria-pressed={snap} aria-label={t.snap} title={`${t.snap} (Shift = free)`} onClick={onToggleSnap}>
-              <Icon name="magnet" />
-            </button>
-            <div className="ml-auto flex items-center gap-0.5">
-              <button type="button" className="btn-ghost w-8 px-0" aria-label={t.zoomOut} title={`${t.zoomOut} (−)`} disabled={zoomed <= 1} onClick={() => zoomTo(zoom / 1.5)}>
-                <Icon name="minus" />
+    <>
+      <div ref={scrollerRef} className="daw-grid relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain bg-bg" style={{ ['--rows' as string]: tracks.length }}>
+        <div className="flex min-h-full w-max min-w-full">
+          <div ref={headerRef} className="daw-tracks sticky left-0 z-30 shrink-0 bg-bg">
+            <div className="sticky top-0 z-10 flex h-12 items-center gap-1 bg-bg">
+              <span className="daw-label mr-auto hidden md:inline">{t.track}</span>
+              <button type="button" className="btn-icon on-accent" aria-pressed={snap} aria-label={t.snap} title={`${t.snap} (Shift = free)`} onClick={onToggleSnap}>
+                <Icon name="magnet" />
               </button>
-              <button type="button" className="btn-ghost w-8 px-0" aria-label={t.zoomIn} title={`${t.zoomIn} (+)`} disabled={zoomed >= maxZoom} onClick={() => zoomTo(zoom * 1.5)}>
-                <Icon name="plus" />
-              </button>
+              <div className="flex items-center">
+                <button type="button" className="btn-ghost w-8 px-0" aria-label={t.zoomOut} title={`${t.zoomOut} (−)`} disabled={zoomed <= 1} onClick={() => zoomTo(zoom / 1.5)}>
+                  <Icon name="minus" />
+                </button>
+                <button type="button" className="btn-ghost w-8 px-0" aria-label={t.zoomIn} title={`${t.zoomIn} (+)`} disabled={zoomed >= maxZoom} onClick={() => zoomTo(zoom * 1.5)}>
+                  <Icon name="plus" />
+                </button>
+              </div>
+              <span className="daw-label daw-level hidden text-right md:block">{t.level}</span>
             </div>
+            <div className="flex h-7 items-center border-b border-line">
+              <span className="daw-label">{t.global}</span>
+            </div>
+            {tracks.map((tr) => (
+              <Fragment key={tr.slot}>{tr.strip}</Fragment>
+            ))}
           </div>
-          <div className="flex h-7 items-center border-b border-line px-3">
-            <span className="label">{t.global}</span>
-          </div>
-          {tracks.map((tr) => (
-            <Fragment key={tr.slot}>{tr.strip}</Fragment>
-          ))}
-          {clickStrip}
-          {countStrip}
-        </div>
 
-        <div
-          ref={(el) => {
-            setLanesEl(el);
-            playheadRef.current = el;
-          }}
-          className="relative shrink-0 cursor-text"
-          style={{ width }}
-          onClick={(e) => {
-            if (swallowClick.current) return;
-            seekAt(e.clientX, e.currentTarget);
-          }}
-        >
-          {/* ruler: marker row + bar ruler with the cycle bar */}
           <div
-            className="sticky top-0 z-20 h-12 cursor-pointer touch-none border-b border-line bg-surface"
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => {
-              if (e.button !== 0 || (e.target as HTMLElement).closest('button,[role="slider"]')) return;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              rulerDrag.current = { x0: e.clientX, moved: false };
+            ref={(el) => {
+              setLanesEl(el);
+              playheadRef.current = el;
             }}
-            onPointerMove={(e) => {
-              const d = rulerDrag.current;
-              if (!d || (!d.moved && Math.abs(e.clientX - d.x0) <= DRAG_PX)) return;
-              d.moved = true;
-              updateDraft(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget));
-            }}
-            onPointerUp={(e) => {
-              const d = rulerDrag.current;
-              rulerDrag.current = null;
-              if (!d) return;
-              if (d.moved) {
-                updateDraft(null);
-                onLoop(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget), true); // LP-1: a finished drag turns the loop on
-              } else seekAt(e.clientX, e.currentTarget);
-            }}
-            onPointerCancel={() => {
-              rulerDrag.current = null;
-              updateDraft(null);
+            className="relative shrink-0 cursor-text"
+            style={{ width }}
+            onClick={(e) => {
+              if (swallowClick.current) return;
+              seekAt(e.clientX, e.currentTarget);
             }}
           >
-            <div className="absolute inset-x-0 top-5 bottom-0">
-              <Ruler beats={beats} durationSec={durationSec} barStep={barStep} colors={colors} />
+            {/* Bar ruler with the cycle bar */}
+            <div
+              data-ruler
+              className="sticky top-0 z-20 h-12 cursor-pointer touch-none bg-bg"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => {
+                if (e.button !== 0 || (e.target as HTMLElement).closest('button,[role="slider"]')) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                rulerDrag.current = { x0: e.clientX, moved: false };
+              }}
+              onPointerMove={(e) => {
+                const d = rulerDrag.current;
+                if (!d || (!d.moved && Math.abs(e.clientX - d.x0) <= DRAG_PX)) return;
+                d.moved = true;
+                updateDraft(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget));
+              }}
+              onPointerUp={(e) => {
+                const d = rulerDrag.current;
+                rulerDrag.current = null;
+                if (!d) return;
+                if (d.moved) {
+                  updateDraft(null);
+                  onLoop(rulerRegion(d.x0, e.clientX, e.shiftKey, e.currentTarget), true); // LP-1: a finished drag turns the loop on
+                } else seekAt(e.clientX, e.currentTarget);
+              }}
+              onPointerCancel={() => {
+                rulerDrag.current = null;
+                updateDraft(null);
+              }}
+            >
+              <div className="absolute inset-0">
+                <Ruler beats={beats} durationSec={durationSec} barStep={barStep} colors={colors} />
+              </div>
+              {shown && (
+                <div
+                  aria-hidden
+                  className={`pointer-events-none absolute top-5 h-7 ${loopOn || draft ? 'bg-cycle/35' : 'bg-cycle/12'}`}
+                  style={{ left: X(shown.startSec), width: X(shown.endSec) - X(shown.startSec) }}
+                />
+              )}
+              {handle('start')}
+              {handle('end')}
+              <div aria-hidden className="pointer-events-none absolute bottom-0 left-0 z-10 [transform:translateX(var(--ph,0px))]">
+                <div className="-ml-[6px] h-0 w-0 border-x-[7px] border-t-[10px] border-x-transparent border-t-fg" />
+              </div>
             </div>
+
+            {renderLane('global', null, <GridLane beats={beats} durationSec={durationSec} colors={colors} />, 'h-7')}
+            {tracks.map((tr) =>
+              renderLane(tr.slot, tr.slot, <Waveform peaks={peaks[tr.slot] ?? null} color={tr.color} audible={tr.audible} beats={beats} durationSec={durationSec} colors={colors} />),
+            )}
             {shown && (
               <div
                 aria-hidden
-                className={`pointer-events-none absolute top-5 h-7 ${loopOn || draft ? 'bg-cycle/35' : 'bg-cycle/12'}`}
+                className={`pointer-events-none absolute top-12 bottom-0 z-[5] border-x ${loopOn || draft ? 'border-cycle/70 bg-cycle/[0.07]' : 'border-dashed border-cycle/40'}`}
                 style={{ left: X(shown.startSec), width: X(shown.endSec) - X(shown.startSec) }}
               />
             )}
-            {markers.map((m, i) => (
-              <div key={`${m.sec}-${m.name}`} className="group/m absolute top-0.5 flex h-[18px] max-w-44 items-stretch" style={{ left: X(m.sec) }}>
-                <button
-                  type="button"
-                  aria-label={t.jumpTo(m.name)}
-                  title={t.jumpTo(m.name)}
-                  className="min-w-0 truncate rounded-l-[3px] border-l-2 border-accent bg-accent/20 pr-1.5 pl-1 text-[11px] leading-none font-medium text-fg hover:bg-accent/35"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSeek(m.sec);
-                  }}
-                >
-                  {m.name}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t.loopSection(m.name)}
-                  title={t.loopSection(m.name)}
-                  className="flex w-5 shrink-0 items-center justify-center rounded-r-[3px] bg-accent/20 text-fg-muted hover:bg-cycle hover:text-black"
-                  onClick={() => loopSection(i)}
-                >
-                  <Icon name="cycle" size={11} />
-                </button>
-              </div>
-            ))}
-            {handle('start')}
-            {handle('end')}
-            <div aria-hidden className="pointer-events-none absolute bottom-0 left-0 z-10 [transform:translateX(var(--ph,0px))]">
-              <div className="-ml-[5px] h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-fg" />
-            </div>
+            <div aria-hidden className="pointer-events-none absolute top-12 bottom-0 left-0 z-[15] w-[1.5px] bg-fg will-change-transform [transform:translateX(var(--ph,0px))]" />
           </div>
-
-          {renderLane('global', null, <GridLane beats={beats} durationSec={durationSec} colors={colors} />, 'h-7')}
-          {tracks.map((tr) =>
-            renderLane(tr.slot, tr.slot, <Waveform peaks={tr.peaks} color={tr.color} name={tr.name} audible={tr.audible} beats={beats} durationSec={durationSec} colors={colors} />),
-          )}
-          {renderLane('click', 'CLICK', <ClickLane beats={beats} durationSec={durationSec} audible={clickAudible} colors={colors} />)}
-          <TimelineLane className={ROW}>
-            <GridLane beats={beats} durationSec={durationSec} colors={colors} />
-          </TimelineLane>
-
-          {shown && (
-            <div
-              aria-hidden
-              className={`pointer-events-none absolute top-12 bottom-0 z-[5] border-x ${loopOn || draft ? 'border-cycle/70 bg-cycle/[0.07]' : 'border-dashed border-cycle/40'}`}
-              style={{ left: X(shown.startSec), width: X(shown.endSec) - X(shown.startSec) }}
-            />
-          )}
-          <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-[25] w-px bg-fg shadow-[0_0_6px_rgb(255_255_255/0.35)] will-change-transform [transform:translateX(var(--ph,0px))]" />
         </div>
       </div>
-    </div>
+      <Overview
+        overviewRef={overviewRef}
+        peaks={peaks}
+        color={colors.fgMuted}
+        markers={markers}
+        loop={shown}
+        loopOn={loopOn || !!draft}
+        durationSec={durationSec}
+        onSeek={(sec) => {
+          onSeek(sec);
+          const el = scrollerRef.current;
+          if (el) el.scrollLeft = X(sec) - base / 2;
+        }}
+        onLoopSection={loopSection}
+      />
+    </>
   );
 }

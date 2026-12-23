@@ -2,49 +2,46 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* UI-5: semantic colors; dark (graphite, DAW-like) is the default, `html.light` switches them. */
 :root {
   color-scheme: dark;
-  --bg: #101114; /* arrange area */
-  --surface: #17191d; /* panels: control bar, track headers, mixer */
-  --surface-2: #22252b; /* raised: buttons, fields */
-  --surface-3: #2c3038; /* hover */
-  --line: #24272d;
-  --line-strong: #353942;
-  --fg: #e8eaed;
-  --fg-muted: #9aa0a9;
-  --fg-subtle: #5f6570;
-  --accent: #8b7cf6; /* focus, selection, brand */
-  --play: #34d399;
-  --cycle: #f5b740;
-  --mute: #60a5fa;
-  --solo: #facc15;
+  --gutter: clamp(16px, 2.45vw, 56px);
   --danger: #f87171;
-  --lcd-bg: #0a0b0d;
-  --lcd-fg: #d6e4f0;
-  --shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.4);
+  --bg: #101010;
+  --surface: #181818;
+  --surface-2: #242424;
+  --surface-3: #303030;
+  --line: #2b2b2a;
+  --line-strong: #424240;
+  --fg: #f3f0e7;
+  --fg-muted: #aaa9a5;
+  --fg-subtle: #92918e;
+  --accent: #ff8955;
+  --cycle: #ffca76;
+  --play: #83d6be;
+  --mute: #91baff;
+  --solo: #ffca76;
+  --lcd-bg: #101010;
+  --lcd-fg: var(--fg);
 }
 
 html.light {
   color-scheme: light;
-  --bg: #eef0f3;
-  --surface: #ffffff;
-  --surface-2: #e7e9ee;
-  --surface-3: #dcdfe5;
-  --line: #e1e4e9;
-  --line-strong: #c8cdd5;
-  --fg: #15171a;
-  --fg-muted: #5b616b;
-  --fg-subtle: #9aa0a9;
-  --accent: #6d5ce8;
-  --play: #059669;
-  --cycle: #d97706;
-  --mute: #2563eb;
-  --solo: #ca8a04;
-  --danger: #dc2626;
-  --lcd-bg: #1b1d22;
-  --lcd-fg: #d6e4f0;
-  --shadow: 0 1px 2px rgb(16 24 40 / 0.08);
+  --danger: #c32727;
+  --mute: #649ced;
+  --solo: #ffca76;
+  --bg: #faf9f5;
+  --surface: #f1f0eb;
+  --surface-2: #e7e5df;
+  --surface-3: #dad8d2;
+  --line: #dfded7;
+  --line-strong: #c4c2b9;
+  --fg: #191916;
+  --fg-muted: #65645e;
+  --fg-subtle: #706f67;
+  --accent: #ba450c;
+  --cycle: #995000;
+  --play: #15785d;
+  --lcd-bg: #e7e5df;
 }
 
 @theme inline static {
@@ -84,17 +81,16 @@ body {
 
 /* Buttons: compact for a mouse, 44 px for touch (UI rules, plan section 10). */
 @utility btn {
-  @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md bg-surface-2 px-3 text-[13px] font-medium whitespace-nowrap text-fg transition-colors select-none hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11;
-  box-shadow: var(--shadow);
+  @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[3px] bg-surface-2 px-3 text-[13px] font-medium whitespace-nowrap text-fg transition-colors select-none hover:bg-surface-3 disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11;
 }
 @utility btn-icon {
   @apply btn w-8 px-0 pointer-coarse:w-11;
 }
 @utility btn-ghost {
-  @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-fg-muted transition-colors select-none hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11;
+  @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[3px] px-2 text-[13px] font-medium text-fg-muted transition-colors select-none hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11;
 }
 @utility btn-primary {
-  @apply btn bg-accent text-white hover:bg-accent hover:brightness-110;
+  @apply btn bg-accent text-bg hover:bg-accent hover:brightness-110;
 }
 /* Toggle colors: add one of these to a .btn with aria-pressed. */
 @utility on-fg {
@@ -124,23 +120,20 @@ body {
 }
 @utility on-accent {
   &[aria-pressed='true'] {
-    @apply bg-accent text-white hover:bg-accent;
+    @apply bg-accent text-bg hover:bg-accent;
   }
 }
 @utility field {
-  @apply h-8 rounded-md border border-line-strong bg-bg px-2 text-[13px] text-fg outline-none focus:border-accent pointer-coarse:h-11;
+  @apply h-8 rounded-[3px] border border-line-strong bg-bg px-2 text-[13px] text-fg outline-none focus:border-accent pointer-coarse:h-11;
 }
 @utility panel {
-  @apply rounded-xl border border-line bg-surface;
+  @apply rounded-[3px] border border-line bg-surface;
 }
 @utility lcd {
-  @apply rounded-md bg-lcd-bg font-mono text-lcd-fg tabular-nums;
-  box-shadow:
-    inset 0 1px 3px rgb(0 0 0 / 0.6),
-    0 1px 0 rgb(255 255 255 / 0.04);
+  @apply rounded-[3px] bg-lcd-bg font-mono text-lcd-fg tabular-nums;
 }
 @utility label {
-  @apply text-[10px] font-semibold tracking-[0.08em] text-fg-subtle uppercase;
+  @apply font-mono text-[11px] font-medium tracking-[0.055em] text-fg-muted uppercase;
 }
 
 /* Slim horizontal fader (native range). --pct is the filled part, --fill its color, set inline. */

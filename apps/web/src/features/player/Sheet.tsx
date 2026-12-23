@@ -20,7 +20,7 @@ export function useModal(open: boolean) {
 }
 
 const BOX = {
-  bottom: 'fixed inset-x-0 bottom-0 top-auto m-0 max-h-[80vh] w-full max-w-none rounded-t-2xl border-t border-line-strong bg-surface shadow-[0_-8px_32px_rgb(0_0_0/0.5)]',
+  bottom: 'fixed inset-x-0 bottom-0 top-auto m-0 max-h-[80vh] w-full max-w-none rounded-t-2xl md:inset-0 md:m-auto md:w-60 md:rounded-md md:border border-t border-line-strong bg-surface shadow-[0_-8px_32px_rgb(0_0_0/0.5)]',
   full: 'fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 bg-bg',
 } as const;
 

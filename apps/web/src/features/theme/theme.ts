@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { THEME_KEY } from './script.ts';
 
 export type Theme = 'light' | 'dark';
@@ -36,6 +36,9 @@ const TOKENS = ['fg', 'fg-muted', 'fg-subtle', 'line', 'line-strong', 'surface',
 const colorsKey = () => TOKENS.map((n) => cssColor(`--color-${n}`)).join('|');
 export type ThemeColors = { fg: string; fgMuted: string; fgSubtle: string; line: string; lineStrong: string; surface: string; bg: string };
 export function useThemeColors(): ThemeColors {
-  const [fg = '', fgMuted = '', fgSubtle = '', line = '', lineStrong = '', surface = '', bg = ''] = useSyncExternalStore(subscribe, colorsKey, () => '||||||').split('|');
-  return { fg, fgMuted, fgSubtle, line, lineStrong, surface, bg };
+  const key = useSyncExternalStore(subscribe, colorsKey, () => '||||||');
+  return useMemo(() => {
+    const [fg = '', fgMuted = '', fgSubtle = '', line = '', lineStrong = '', surface = '', bg = ''] = key.split('|');
+    return { fg, fgMuted, fgSubtle, line, lineStrong, surface, bg };
+  }, [key]);
 }

@@ -6,31 +6,21 @@ import type { EngineState } from '@stemroom/engine';
 import type { TempoTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
 import Icon from '../ui/Icon.tsx';
-import LoopBars from './LoopBars.tsx';
+import MasterDisplay from './MasterDisplay.tsx';
+import type { DisplayRef } from './MasterDisplay.tsx';
 import type { Region } from './timeline.ts';
 
 const t = en.player;
-const seg = 'btn h-6 w-7 px-0 text-[11px] on-accent pointer-coarse:h-11 pointer-coarse:w-11';
-
-export function CountBars({ countBars, onCountBars, className = '' }: { countBars: 1 | 2; onCountBars: (bars: 1 | 2) => void; className?: string }) {
-  return (
-    <div role="group" aria-label={t.countIn} className={`gap-0.5 ${className}`}>
-      {([1, 2] as const).map((n) => (
-        <button key={n} type="button" className={seg} aria-pressed={countBars === n} aria-label={t.countBars(n)} title={t.countBars(n)} onClick={() => onCountBars(n)}>
-          {n}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export type TransportProps = {
   title: string;
-  subtitle: string;
+  artist: string | null;
+  musicKey: string | null;
+  transposeSemitones: number | null;
+  displayRef: DisplayRef;
   engineState: EngineState;
   clickOn: boolean;
   countOn: boolean;
-  countBars: 1 | 2;
   timeline: TempoTimeline;
   durationSec: number;
   loop: Region | null;
@@ -42,10 +32,8 @@ export type TransportProps = {
   onStop: () => void;
   onPlayPause: () => void;
   onToggleLoop: () => void;
-  onLoopBars: (r: Region) => void;
   onToggleClick: () => void;
   onToggleCount: () => void;
-  onCountBars: (bars: 1 | 2) => void;
   onToggleMixer: () => void;
   onToggleComments: () => void;
   onDownloadMix: () => void;
@@ -53,113 +41,106 @@ export type TransportProps = {
   lcdRef: RefObject<HTMLDivElement | null>;
 };
 
-function Cell({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <div className={`flex flex-col justify-center px-3 ${className}`}>
-      <span className="text-[9px] font-semibold tracking-[0.12em] text-lcd-fg/40 uppercase">{label}</span>
-      {children}
-    </div>
-  );
-}
-
 // The control bar (plan section 10): song, transport, counter display, click and count-in, panels.
 export default function Transport({ lcdRef, ...p }: TransportProps) {
   const running = p.engineState === 'playing' || p.engineState === 'counting';
   const canPlay = p.engineState === 'ready' || p.engineState === 'paused';
   const disabled = !canPlay && !running;
 
-  const transport = (
-    <div className="flex items-center gap-1">
-      <button type="button" className="btn-icon hidden sm:inline-flex" aria-label={t.toStart} title={`${t.toStart} (Home)`} onClick={p.onToStart} disabled={disabled}>
-        <Icon name="toStart" />
-      </button>
-      <button type="button" className="btn-icon" aria-label={t.stop} title={`${t.stop} (Enter)`} onClick={p.onStop} disabled={disabled}>
-        <Icon name="stop" />
-      </button>
-      <button
-        type="button"
-        className={`btn-icon w-11 on-play ${p.engineState === 'counting' ? 'animate-pulse' : ''}`}
-        aria-pressed={running}
-        aria-label={running ? t.pause : t.play}
-        title={`${running ? t.pause : t.play} (Space)`}
-        onClick={p.onPlayPause}
-        disabled={disabled}
-      >
-        <Icon name={running ? 'pause' : 'play'} size={18} />
-      </button>
-      <button type="button" className="btn-icon on-cycle" aria-pressed={p.loopOn} aria-label={t.loop} title={`${t.loop} (L)`} disabled={!p.loop} onClick={p.onToggleLoop}>
-        <Icon name="cycle" />
-      </button>
-    </div>
-  );
-
-  const clickCount = (
-    <div className="flex items-center gap-1">
-      <button type="button" className="btn-icon on-accent" aria-pressed={p.clickOn} aria-label={t.click} title={`${t.click} (C)`} onClick={p.onToggleClick}>
-        <Icon name="metronome" />
-      </button>
-      <button type="button" className="btn on-accent px-2.5" aria-pressed={p.countOn} title={t.countIn} onClick={p.onToggleCount}>
-        {t.countShort}
-      </button>
-      <CountBars className="hidden md:flex" countBars={p.countBars} onCountBars={p.onCountBars} />
-    </div>
-  );
-
+  const lastBar = p.timeline.barBeatAt(Math.max(0, p.durationSec - 0.001)).bar;
+  const shift = p.transposeSemitones;
   return (
-    <div ref={lcdRef} className="sticky top-0 z-40 border-b border-line bg-surface">
-      <div className="flex h-14 items-center gap-2 px-2 md:gap-3 md:px-3">
-        <Link href="/" className="btn-ghost w-8 px-0 pointer-coarse:w-11" aria-label={t.backLabel} title={t.backLabel}>
-          <Icon name="back" />
-        </Link>
-        <div className="min-w-0 flex-1 md:w-52 md:flex-none">
-          <h1 className="truncate text-[14px] leading-tight font-semibold">{p.title}</h1>
-          {p.subtitle && <p className="truncate text-[11px] text-fg-muted">{p.subtitle}</p>}
-        </div>
-
-        <div className="hidden items-center gap-3 md:flex md:flex-1 md:justify-center">
-          {transport}
-          <div className="lcd flex h-11 items-stretch divide-x divide-white/5">
-            <Cell label={t.bar}>
-              <span data-lcd="bar" className="min-w-[4.5ch] text-[19px] leading-none">1.1</span>
-            </Cell>
-            <Cell label={t.time}>
-              <span data-lcd="time" className="min-w-[7ch] text-[15px] leading-none">00:00.0</span>
-            </Cell>
-            <Cell label={t.tempo} className="hidden lg:flex">
-              <span className="text-[13px] leading-none whitespace-nowrap">
-                <span data-lcd="tempo" /> <span data-lcd="sig" className="text-lcd-fg/60" />
-              </span>
-            </Cell>
-            <Cell label={t.cycle} className="hidden xl:flex">
-              <LoopBars variant="lcd" className="flex" timeline={p.timeline} durationSec={p.durationSec} region={p.loop} onApply={p.onLoopBars} />
-            </Cell>
+    <header ref={lcdRef} className="shrink-0">
+      <div className="daw-summary">
+        <div className="daw-cell daw-title">
+          <h1 title={p.title} className={p.title.length > 20 ? 'daw-long-title' : 'truncate'} style={{ ['--letters' as string]: Math.max(1, p.title.length) }}>
+            {p.title}
+          </h1>
+          {p.artist && <div className="daw-artist truncate" title={p.artist}>{p.artist}</div>}
+          <div className="daw-label daw-key">
+            <span>{t.key}</span>
+            <strong className="truncate">{p.musicKey || '—'}</strong>
+            {shift != null && <span className="text-cycle">{shift === 0 ? t.original : t.shift(shift)}</span>}
           </div>
-          {clickCount}
         </div>
-
-        <div className="flex items-center gap-1">
-          <button type="button" className="btn-icon hidden md:inline-flex" aria-label={t.downloadMix} title={t.downloadMix} onClick={p.onDownloadMix}>
-            <Icon name="download" />
-          </button>
-          <button type="button" className="btn-icon on-fg" aria-pressed={p.mixerOpen} aria-label={t.mixer} title={`${t.mixer} (X)`} onClick={p.onToggleMixer}>
-            <Icon name="mixer" />
-          </button>
-          <button type="button" className="btn on-fg relative px-2" aria-pressed={p.commentsOpen} aria-label={en.comments.openPanel(p.openComments)} title={en.comments.title} onClick={p.onToggleComments}>
-            <Icon name="comment" />
-            {p.openComments > 0 && <span className="min-w-4 rounded-full bg-accent px-1 text-[10px] leading-4 font-semibold text-white tabular-nums">{p.openComments}</span>}
-          </button>
+        <div className="daw-cell daw-section">
+          <span className="daw-label">{t.section}</span>
+          <strong data-lcd="section" className="truncate" />
+          <div className="flex items-center justify-between gap-2">
+            <span className="daw-label truncate text-cycle" data-lcd="range" />
+            <div className="flex min-w-0 gap-1" aria-hidden>
+              {Array.from({ length: 12 }, (_, i) => <i key={i} data-beat={i + 1} />)}
+            </div>
+          </div>
+        </div>
+        <MasterDisplay displayRef={p.displayRef} />
+        <div className="daw-cell daw-tempo">
+          <span className="daw-label">{t.tempo}</span>
+          <div className="whitespace-nowrap"><strong data-lcd="tempo" /> <span className="daw-label">{t.bpm}</span></div>
+          <div className="daw-label" title={t.timeSignature}>
+            <span data-lcd="sig" aria-label={t.timeSignature} />
+          </div>
+        </div>
+        <div className="daw-cell daw-position">
+          <span className="daw-label">{t.position}</span>
+          <span aria-label={t.position} className="font-mono leading-none tabular-nums" data-lcd="time">00:00.00</span>
+          <div className="daw-label">{t.bar} <span data-lcd="bar" /> &nbsp;/&nbsp; {String(lastBar).padStart(2, '0')}</div>
         </div>
       </div>
 
-      {/* phones: second row with transport and a compact counter */}
-      <div className="flex h-14 items-center gap-1.5 border-t border-line px-2 md:hidden">
-        {transport}
-        <div className="lcd flex h-11 min-w-0 flex-1 items-center justify-center gap-3 px-2">
-          <span data-lcd="bar" className="text-[17px]" />
-          <span data-lcd="time" className="text-[13px] text-lcd-fg/70" />
+      <div className="daw-tools">
+        <Link href="/" className="btn-ghost px-0" aria-label={t.backLabel} title={t.backLabel}>
+          <Icon name="back" size={18} />
+          {en.setlist.title}
+        </Link>
+        <div className="daw-group daw-transport">
+          <button type="button" className="btn-icon" aria-label={t.toStart} title={`${t.toStart} (Home)`} onClick={p.onToStart} disabled={disabled}>
+            <Icon name="toStart" size={19} />
+          </button>
+          <button type="button" className="btn-icon" aria-label={t.stop} title={`${t.stop} (Enter)`} onClick={p.onStop} disabled={disabled}>
+            <Icon name="stop" size={19} />
+          </button>
+          <button
+            type="button"
+            className={`btn-icon daw-play ${p.engineState === 'counting' ? 'animate-pulse' : ''}`}
+            aria-pressed={running}
+            aria-label={running ? t.pause : t.play}
+            title={`${running ? t.pause : t.play} (Space)`}
+            onClick={p.onPlayPause}
+            disabled={disabled}
+          >
+            <Icon name={running ? 'pause' : 'play'} size={22} />
+          </button>
+          <button type="button" className="btn px-2" aria-pressed={p.loopOn} aria-label={t.loop} title={`${t.loop} (L)`} disabled={!p.loop} onClick={p.onToggleLoop}>
+            <Icon name="cycle" size={18} />
+            <span className="hidden lg:inline">{t.loop}</span>
+          </button>
         </div>
-        {clickCount}
+        <div className="daw-group daw-count">
+          <button type="button" className="btn px-2" aria-pressed={p.clickOn} aria-label={t.click} title={`${t.click} (C)`} onClick={p.onToggleClick}>
+            <Icon name="metronome" size={18} />
+            <span className="hidden min-[440px]:inline">{t.click}</span>
+          </button>
+          <button type="button" className="btn px-2" aria-pressed={p.countOn} title={t.countIn} onClick={p.onToggleCount}>
+            {t.countIn}
+          </button>
+        </div>
+        <div className="daw-actions ml-auto">
+          <button type="button" className="btn px-2" aria-pressed={p.mixerOpen} aria-label={t.mixer} title={`${t.mixer} (X)`} onClick={p.onToggleMixer}>
+            <Icon name="mixer" size={18} />
+            <span className="inline md:hidden lg:inline">{t.mixer}</span>
+          </button>
+          <button type="button" className="btn px-2" aria-pressed={p.commentsOpen} aria-label={en.comments.openPanel(p.openComments)} title={en.comments.title} onClick={p.onToggleComments}>
+            <Icon name="comment" size={18} />
+            <span className="inline md:hidden lg:inline">{en.comments.title}</span>
+            {p.openComments > 0 && <span className="font-mono text-xs text-accent">{p.openComments}</span>}
+          </button>
+          <button type="button" className="btn hidden px-2 md:inline-flex" aria-label={t.downloadMix} title={t.downloadMix} onClick={p.onDownloadMix}>
+            <Icon name="download" size={18} />
+            <span className="hidden xl:inline">{t.downloadMix}</span>
+          </button>
+        </div>
       </div>
-    </div>
+    </header>
   );
 }

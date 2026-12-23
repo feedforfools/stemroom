@@ -15,7 +15,7 @@ const canonical = (roles: readonly InstrumentRole[]) => ROLES.filter((r) => role
 
 function RoleBoxes({ roles, label, onChange }: { roles: InstrumentRole[]; label: string; onChange: (r: InstrumentRole[]) => void }) {
   return (
-    <div role="group" aria-label={label} className="flex min-w-72 flex-wrap">
+    <div role="group" aria-label={label} className="roles">
       {ROLES.map((r) => (
         <label key={r} className={checkLabel}>
           <input
@@ -66,53 +66,37 @@ function MemberRow({ member }: { member: Member }) {
 
   const who = saved.name;
   return (
-    <tr className={`border-t border-line ${saved.isActive ? '' : 'opacity-60'}`}>
-      <td className="p-2">
-        <input aria-label={t.nameLabel(who)} value={draft.name} onChange={(e) => edit({ name: e.target.value })} className={`${field} w-40`} />
-        {!saved.isActive && <span className="ml-2 text-[11px] text-fg-muted">{t.inactive}</span>}
-      </td>
-      <td className="p-2">
+    <li className="member-row" data-inactive={!saved.isActive || undefined}>
+      <label>
+        <span className="label">{t.name}</span>
+        <input aria-label={t.nameLabel(who)} value={draft.name} onChange={(e) => edit({ name: e.target.value })} className={field} />
+      </label>
+      <label>
+        <span className="label">{t.shortName}</span>
+        <input aria-label={t.shortNameLabel(who)} value={draft.shortName} maxLength={12} onChange={(e) => edit({ shortName: e.target.value })} className={field} />
+      </label>
+      <label>
+        <span className="label">{t.color}</span>
+        <input type="color" aria-label={t.colorLabel(who)} value={draft.color} onChange={(e) => edit({ color: e.target.value })} className={colorInput} />
+      </label>
+      <RoleBoxes roles={draft.roles} label={t.rolesLabel(who)} onChange={(roles) => edit({ roles })} />
+      <label className={checkLabel}>
         <input
-          aria-label={t.shortNameLabel(who)}
-          value={draft.shortName}
-          maxLength={12}
-          onChange={(e) => edit({ shortName: e.target.value })}
-          className={`${field} w-28`}
+          type="checkbox"
+          className="accent-[var(--accent)]"
+          aria-label={t.activeLabel(who)}
+          checked={draft.isActive}
+          onChange={(e) => edit({ isActive: e.target.checked })}
         />
-      </td>
-      <td className="p-2">
-        <input
-          type="color"
-          aria-label={t.colorLabel(who)}
-          value={draft.color}
-          onChange={(e) => edit({ color: e.target.value })}
-          className={colorInput}
-        />
-      </td>
-      <td className="p-2">
-        <RoleBoxes roles={draft.roles} label={t.rolesLabel(who)} onChange={(roles) => edit({ roles })} />
-      </td>
-      <td className="p-2">
-        <label className={checkLabel}>
-          <input
-            type="checkbox"
-            className="accent-[var(--accent)]"
-            aria-label={t.activeLabel(who)}
-            checked={draft.isActive}
-            onChange={(e) => edit({ isActive: e.target.checked })}
-          />
-          {t.active}
-        </label>
-      </td>
-      <td className="p-2">
-        <div className="flex items-center gap-2">
-          <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={dirty ? primary : btn}>
-            {en.admin.save}
-          </button>
-          <NoteView note={note} />
-        </div>
-      </td>
-    </tr>
+        {draft.isActive ? t.active : t.inactive}
+      </label>
+      <div className="row-save">
+        <NoteView note={note} />
+        <button type="button" aria-label={t.saveLabel(who)} disabled={!dirty || busy} onClick={save} className={dirty ? primary : btn}>
+          {en.admin.save}
+        </button>
+      </div>
+    </li>
   );
 }
 
@@ -142,18 +126,18 @@ function AddMember() {
   }
 
   return (
-    <form onSubmit={submit} className="panel flex flex-col gap-3 p-4">
-      <h2 className="text-[15px] font-semibold">{t.addTitle}</h2>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
+    <form onSubmit={submit} className="admin-section">
+      <h2 className="section-title">{t.addTitle}</h2>
+      <div className="member-row add-member">
+        <label>
           {t.name}
-          <input value={name} onChange={(e) => setName(e.target.value)} className={`${field} w-40`} />
+          <input value={name} onChange={(e) => setName(e.target.value)} className={field} />
         </label>
-        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
+        <label>
           {t.shortName}
-          <input value={shortName} maxLength={12} onChange={(e) => setShortName(e.target.value)} className={`${field} w-28`} />
+          <input value={shortName} maxLength={12} onChange={(e) => setShortName(e.target.value)} className={field} />
         </label>
-        <label className="flex flex-col gap-1 text-[13px] text-fg-muted">
+        <label>
           {t.color}
           <input
             type="color"
@@ -163,7 +147,7 @@ function AddMember() {
           />
         </label>
         <RoleBoxes roles={roles} label={t.roles} onChange={setRoles} />
-        <button type="submit" disabled={busy} className={btn}>
+        <button type="submit" disabled={busy} className={primary}>
           {t.add}
         </button>
       </div>
@@ -178,29 +162,18 @@ function AddMember() {
 
 export default function MembersTable({ members }: { members: Member[] }) {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="panel overflow-x-auto p-4">
-        <table className="w-full text-left text-[13px]">
-          <thead>
-            <tr>
-              <th className="label px-2 py-2 text-left">{t.name}</th>
-              <th className="label px-2 py-2 text-left">{t.shortName}</th>
-              <th className="label px-2 py-2 text-left">{t.color}</th>
-              <th className="label px-2 py-2 text-left">{t.roles}</th>
-              <th className="label px-2 py-2 text-left">{t.active}</th>
-              <th className="px-2 py-2">
-                <span className="sr-only">{en.admin.save}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((m) => (
-              <MemberRow key={m.id} member={m} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <>
+      {members.length > 0 && (
+        <section className="admin-section">
+          <div className="member-row member-head label" aria-hidden>
+            <span>{t.name}</span><span>{t.shortName}</span><span>{t.color}</span><span>{t.roles}</span>
+          </div>
+          <ul>
+            {members.map((m) => <MemberRow key={m.id} member={m} />)}
+          </ul>
+        </section>
+      )}
       <AddMember />
-    </div>
+    </>
   );
 }

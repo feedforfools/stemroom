@@ -6,10 +6,10 @@ export function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
 
-// mm:ss.s (TR-3), truncated so the tenths never run ahead of the audio
+// mm:ss.ss, truncated so the hundredths never run ahead of the audio
 export function formatPosition(sec: number): string {
-  const t = Math.floor(Math.max(0, sec) * 10) / 10;
-  return `${pad(Math.floor(t / 60))}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+  const t = Math.floor(Math.max(0, sec) * 100) / 100;
+  return `${pad(Math.floor(t / 60))}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 }
 
 export const formatDb = (db: number | null): string =>

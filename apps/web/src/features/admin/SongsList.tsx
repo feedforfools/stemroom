@@ -45,26 +45,26 @@ export default function SongsList({ active: initial, archived }: { active: Admin
 
   const title = (s: AdminSongRow) => (
     <div className="min-w-0 flex-1">
-      <Link href={`/admin/songs/${s.id}`} className="text-[14px] font-medium underline-offset-2 hover:underline">
+      <Link href={`/admin/songs/${s.id}`} className="hover:underline underline-offset-4">
         {s.title}
       </Link>
-      <div className="truncate text-[12px] text-fg-muted">{s.artist ?? t.noArtist}</div>
+      <div className="break-words text-[13px] text-fg-muted">{s.artist ?? t.noArtist}</div>
     </div>
   );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-10">
       {error && (
         <p role="alert" className={errorText}>
           {error}
         </p>
       )}
-      <section aria-labelledby="setlist-h" className="panel flex flex-col gap-2 p-4">
-        <h2 id="setlist-h" className="text-[15px] font-semibold">
+      <section aria-labelledby="setlist-h" className="admin-section">
+        <h2 id="setlist-h" className="section-title">
           {t.setlist}
         </h2>
         {active.length === 0 && <p className="text-[13px] text-fg-muted">{t.emptySetlist}</p>}
-        <ol className="flex flex-col gap-1.5">
+        <ol className="border-t border-line">
           {active.map((s, i) => (
             <li
               key={s.id}
@@ -87,9 +87,9 @@ export default function SongsList({ active: initial, archived }: { active: Admin
                 setOver(null);
                 if (from !== null) void move(from, i);
               }}
-              className={`flex cursor-grab flex-wrap items-center gap-2 rounded-lg border bg-bg/40 p-2 ${over === i ? 'border-accent' : 'border-line'}`}
+              className={`admin-song cursor-grab ${over === i ? 'drag-over' : ''}`}
             >
-              <span className="w-8 text-center font-mono text-[12px] text-fg-subtle">{i + 1}</span>
+              <span className="w-6 shrink-0 sm:w-10 font-mono text-[12px] text-fg-subtle">{String(i + 1).padStart(2, '0')}</span>
               {title(s)}
               <button type="button" className="btn-icon" aria-label={t.moveUp(s.title)} disabled={i === 0} onClick={() => move(i, i - 1)}>
                 <Icon name="chevronRight" className="-rotate-90" />
@@ -110,14 +110,14 @@ export default function SongsList({ active: initial, archived }: { active: Admin
           ))}
         </ol>
       </section>
-      <section aria-labelledby="archived-h" className="panel flex flex-col gap-2 p-4">
-        <h2 id="archived-h" className="text-[15px] font-semibold">
+      <section aria-labelledby="archived-h" className="admin-section">
+        <h2 id="archived-h" className="section-title">
           {t.archivedTitle}
         </h2>
         {archived.length === 0 && <p className="text-[13px] text-fg-muted">{t.emptyArchived}</p>}
-        <ul className="flex flex-col gap-1.5">
+        <ul className="border-t border-line">
           {archived.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-bg/40 p-2 opacity-70">
+            <li key={s.id} className="admin-song">
               {title(s)}
               <button type="button" className={ghost} aria-label={t.unarchiveLabel(s.title)} disabled={busyId === s.id} onClick={() => setArchived(s, false)}>
                 {t.unarchive}

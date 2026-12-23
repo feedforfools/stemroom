@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { enterBand } from './helpers.ts';
+import { enterBand, pickMember } from './helpers.ts';
 
 test('flow 1: a wrong band password shows an error; the right one opens /who', async ({ page }) => {
   await enterBand(page, 'definitely-not-the-password');
@@ -11,6 +11,20 @@ test('flow 1: a wrong band password shows an error; the right one opens /who', a
   await enterBand(page);
   await expect(page).toHaveURL(/\/who$/);
   await expect(page.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
+});
+
+test('switching profiles updates the setlist header and preserves the theme', async ({ page }) => {
+  await enterBand(page);
+  await expect(page).toHaveURL(/\/who$/);
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await pickMember(page, 'Alice');
+  const member = page.getByRole('link', { name: 'Switch member' });
+  await expect(member).toContainText('Ali');
+  await member.click();
+  await pickMember(page, 'Bruno');
+  await expect(member).toContainText('Bru');
+  await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
+  await expect(page.getByText('Total time')).toBeVisible();
 });
 
 // Every API route handler, found on disk: [method, url with dummy dynamic segments].
