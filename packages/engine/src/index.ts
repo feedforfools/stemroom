@@ -13,6 +13,12 @@ export type LoadInput = {
 
 export type ChannelParams = { gainDb: number | null; pan: number; mute: boolean; solo: boolean };
 
+// Shared buffer, updated in place on each read.
+export type MasterAnalysis = {
+  spectrum: Uint8Array<ArrayBuffer>;
+  binHz: number;
+};
+
 export interface Engine {
   load(input: LoadInput): Promise<void>;
   unload(): void;
@@ -29,6 +35,7 @@ export interface Engine {
   setClickOptions(p: { accentsOnly?: boolean; tempoOffsetSec?: number }): void;
   setCountIn(p: { enabled?: boolean; bars?: 1 | 2 }): void;
   applyMix(state: MixStateV1): void;
+  getMasterAnalysis(): MasterAnalysis | null;
   getLevels(): Partial<Record<ChannelId, number>>; // peak 0..1 since the last call
   renderMix(o: {
     includeClick: boolean;

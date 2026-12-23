@@ -1,7 +1,7 @@
 import type { MixStateV1 } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import type { TempoTimeline } from '@stemroom/tempo';
-import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput } from './index.ts';
+import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput, MasterAnalysis } from './index.ts';
 import { loadAudioBytes } from './cache.ts';
 import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure.ts';
 
@@ -35,6 +35,7 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
 class EngineImpl implements Engine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private readMaster: (() => MasterAnalysis) | null = null;
   private state: EngineState = 'idle';
   private listeners = new Map<EngineEvent, Set<(payload: unknown) => void>>();
   private loadId = 0;
@@ -91,6 +92,21 @@ class EngineImpl implements Engine {
     }
     const master = ctx.createGain();
     master.connect(ctx.destination);
+
+    // Post-fader spectrum tap. The audible signal still goes directly to the destination.
+    const fft = ctx.createAnalyser();
+    fft.fftSize = 4096;
+    fft.minDecibels = -85;
+    fft.maxDecibels = -10;
+    master.connect(fft);
+    const frame = {
+      spectrum: new Uint8Array(fft.frequencyBinCount),
+      binHz: ctx.sampleRate / fft.fftSize,
+    };
+    this.readMaster = () => {
+      fft.getByteFrequencyData(frame.spectrum);
+      return frame;
+    };
     // EN-11
     ctx.onstatechange = () => {
       const s: string = ctx.state;
@@ -465,6 +481,10 @@ class EngineImpl implements Engine {
   setCountIn(p: { enabled?: boolean; bars?: 1 | 2 }): void {
     if (p.enabled !== undefined) this.countOpts.enabled = p.enabled;
     if (p.bars !== undefined) this.countOpts.bars = p.bars;
+  }
+
+  getMasterAnalysis() {
+    return this.readMaster?.() ?? null;
   }
 
   getLevels(): Partial<Record<ChannelId, number>> {
