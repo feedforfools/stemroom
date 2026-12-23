@@ -112,6 +112,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       title: song.title,
       artist: song.artist,
       key: song.key,
+      transposeSemitones: song.transposeSemitones,
       setlistPosition: song.setlistPosition,
       durationSec: longestSec,
       tempoMap,

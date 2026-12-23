@@ -13,7 +13,7 @@ export type AdminSongRow = { id: string; title: string; artist: string | null; i
 export type AdminTrack = ReturnType<typeof trackDto> & { importedAt: string };
 export type AdminMix = { memberName: string; updatedAt: string; state: MixStateV1 };
 export type AdminSong = {
-  song: { id: string; title: string; artist: string | null; key: string | null; notes: string | null; durationSec: number };
+  song: { id: string; title: string; artist: string | null; key: string | null; transposeSemitones: number | null; notes: string | null; durationSec: number };
   tempoMap: TempoMap;
   tempoOffsetSec: number;
   tracks: AdminTrack[];
@@ -55,7 +55,7 @@ export async function getAdminSong(id: string): Promise<AdminSong> {
     .orderBy(desc(mixes.updated_at));
   const first = rows[0];
   return {
-    song: { id: s.id, title: s.title, artist: s.artist, key: s.music_key, notes: s.notes, durationSec: s.duration_sec },
+    song: { id: s.id, title: s.title, artist: s.artist, key: s.music_key, transposeSemitones: s.transpose_semitones, notes: s.notes, durationSec: s.duration_sec },
     tempoMap: s.tempo_map,
     tempoOffsetSec: s.tempo_offset_sec,
     tracks: rows.map((t) => ({ ...trackDto(t), importedAt: t.imported_at.toISOString() })),

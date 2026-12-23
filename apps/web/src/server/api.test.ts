@@ -354,6 +354,26 @@ describe('ST-4', () => {
 });
 
 describe('admin edits', () => {
+  it('distinguishes an unknown shift, a transposed track and an explicitly original key', async () => {
+    const m = testManifest('shifted', ['LV'], { key: 'Dm' });
+    const { songId } = await importSong(db, m);
+    const read = async () => (await call(songGet, '/api/songs/shifted', { cookies: { gate }, params: { slug: m.slug } })).json();
+    const patch = (transposeSemitones: number | null) =>
+      call(patchSong, '/x', { method: 'PATCH', cookies: { gate, admin }, params: { id: songId }, body: { transposeSemitones } });
+
+    expect(await read()).toMatchObject({ key: 'Dm', transposeSemitones: null });
+    expect((await patch(-1.5)).ok).toBe(false);
+    expect((await patch(-2)).ok).toBe(true);
+    await importSong(db, m);
+    expect(await read()).toMatchObject({ key: 'Dm', transposeSemitones: -2 });
+    await importSong(db, { ...m, transposeSemitones: 2 });
+    expect(await read()).toMatchObject({ transposeSemitones: 2 });
+    await patch(0);
+    expect(await read()).toMatchObject({ transposeSemitones: 0 });
+    await patch(null);
+    expect(await read()).toMatchObject({ transposeSemitones: null });
+  });
+
   it('AUTH-3: members and songs and tracks can be created and patched by the admin', async () => {
     const cookies = { gate, admin };
     const created = await call(createMember, '/api/admin/members', {

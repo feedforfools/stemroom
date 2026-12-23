@@ -8,6 +8,7 @@ export const SongYaml = z
     title: z.string().min(1),
     artist: z.string().optional(),
     key: z.string().optional(),
+    transposeSemitones: z.int32().optional(),
     setlistPosition: z.number().int().min(1).optional(),
     tempoMidi: z.string().min(1),
     tracks: z

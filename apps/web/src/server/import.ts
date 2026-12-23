@@ -10,6 +10,7 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
       title: manifest.title,
       artist: manifest.artist ?? null,
       music_key: manifest.key ?? null,
+      transpose_semitones: manifest.transposeSemitones,
       duration_sec: manifest.durationSec,
       tempo_map: manifest.tempoMap,
       tempo_midi_key: manifest.tempoMidiKey,

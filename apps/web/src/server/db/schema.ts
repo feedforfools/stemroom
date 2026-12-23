@@ -51,7 +51,8 @@ export const songs = pgTable('songs', {
   slug: text().notNull().unique(), // 'dream-big'
   title: text().notNull(),
   artist: text(),
-  music_key: text(), // 'F#m'
+  music_key: text(), // Key of the recorded stems, e.g. 'F#m'
+  transpose_semitones: integer(), // Relative to the original recording. Null = unknown.
   notes: text(),
   setlist_position: integer().notNull(),
   duration_sec: doublePrecision().notNull(), // length of the audio files

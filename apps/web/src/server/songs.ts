@@ -55,6 +55,7 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
     title: song.title,
     artist: song.artist,
     key: song.music_key,
+    transposeSemitones: song.transpose_semitones,
     notes: song.notes,
     durationSec: song.duration_sec,
     revision: song.revision,
