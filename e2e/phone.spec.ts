@@ -38,7 +38,7 @@ test.describe('phone layout', () => {
   });
 
   test('the Comments button opens the comments sheet', async ({ page }) => {
-    await page.getByRole('button', { name: /^Comments \(\d+\)$/ }).click();
+    await page.getByRole('button', { name: /^Open comments \(\d+ open\)$/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Comments' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('button', { name: '+ New comment' })).toBeVisible();

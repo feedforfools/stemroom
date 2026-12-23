@@ -393,7 +393,7 @@ describe('admin edits', () => {
     const dana = await created.json();
     const patched = await call(patchMember, '/x', { method: 'PATCH', cookies, params: { id: dana.id }, body: { isActive: false } });
     expect(await patched.json()).toMatchObject({ name: 'Dana', isActive: false });
-    expect((await call(patchMember, '/x', { method: 'PATCH', cookies, params: { id: bob.id.replace(/.$/, '0') }, body: {} })).status).toBe(404);
+    expect((await call(patchMember, '/x', { method: 'PATCH', cookies, params: { id: '00000000-0000-4000-8000-000000000000' }, body: {} })).status).toBe(404);
 
     const { songId } = await importSong(db, testManifest('dream'));
     const song = await call(patchSong, '/x', { method: 'PATCH', cookies, params: { id: songId }, body: { title: 'New', key: 'Am', isArchived: true } });
