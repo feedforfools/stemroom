@@ -2,7 +2,7 @@
 // Run: pnpm fixtures (plain node, types are stripped natively).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeMidi } from 'midi-file';
@@ -150,21 +150,21 @@ writeFileSync(
   Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: PPQ }, tracks: [track] } as never)),
 );
 
-// --- song.yaml ---
-writeFileSync(
-  join(outDir, 'song.yaml'),
-  `slug: fixture-song
-title: Fixture Song
-artist: Stemroom
-key: C
-tempoMidi: tempo.mid
-tracks:
-  LV:    { file: LV.wav,    name: Lead vocal, role: vocals, channels: mono }
-  KEYS:  { file: KEYS.wav,  name: Keys,       role: keys }
-  BASS:  { file: BASS.wav,  name: Bass,       role: bass, channels: auto }
-  DRUMS: { file: DRUMS.wav, name: Drums,      role: drums }
-`,
-);
+// --- a setlist folder for the ingest CLI: ready, not finished, and broken (switched on with a stem missing) ---
+const setlist = join(outDir, '..', 'setlist');
+rmSync(setlist, { recursive: true, force: true });
+const NAMES: Record<string, string> = { LV: 'Lead vocal', KEYS: 'Keys', BASS: 'Bass', DRUMS: 'Drums' };
+const song = (folder: string, yaml: string, slots: string[], tempo = true) => {
+  const dir = join(setlist, folder);
+  mkdirSync(join(dir, 'wav'), { recursive: true });
+  mkdirSync(join(dir, 'midi'));
+  writeFileSync(join(dir, 'song.yaml'), yaml);
+  for (const s of slots) copyFileSync(join(outDir, `${s}.wav`), join(dir, 'wav', `${NAMES[s]}.wav`));
+  if (tempo) copyFileSync(join(outDir, 'tempo.mid'), join(dir, 'midi', 'tempo.mid'));
+};
+song('01 Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [Lead vocal, Keys, Bass, Drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
+song('02 Half Done', 'artist: Stemroom\nstems: [Lead vocal, Bass, Percussion]\n', ['BASS'], false);
+song('03 Broken Song', 'online: true\nartist: Stemroom\nstems: [Bass, Drums]\n', ['BASS']);
 
 // --- expected.json ---
 writeFileSync(

@@ -2,7 +2,7 @@ import type { SongListItem, SongManifest } from '@stemroom/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { getDb } from './db/index.ts';
 import { comments, member_song_visits, songs, tracks } from './db/schema.ts';
-import { trackDto } from './dto.ts';
+import { songStatus, trackDto } from './dto.ts';
 import { signGet, URL_TTL_SEC } from './r2.ts';
 
 export async function listSongs(memberId: string | null): Promise<SongListItem[]> {
@@ -28,6 +28,17 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
     .groupBy(comments.song_id);
   const bySong = new Map(stats.map((s) => [s.songId, s]));
 
+  const files = await db
+    .select({
+      songId: tracks.song_id,
+      count: sql<number>`count(*)::int`,
+      bytes: sql<number>`sum(${tracks.bytes})::float8`,
+      wavBytes: sql<number | null>`case when bool_and(${tracks.wav_bytes} is not null) then sum(${tracks.wav_bytes})::float8 end`,
+    })
+    .from(tracks)
+    .groupBy(tracks.song_id);
+  const filesOf = new Map(files.map((f) => [f.songId, f]));
+
   return rows.map((s) => ({
     id: s.id,
     slug: s.slug,
@@ -38,6 +49,10 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
     setlistPosition: s.setlist_position,
     openThreads: bySong.get(s.id)?.open ?? 0,
     hasUnseen: bySong.get(s.id)?.unseen ?? false,
+    status: songStatus(s, filesOf.get(s.id)?.count ?? 0),
+    missing: s.missing,
+    bytes: filesOf.get(s.id)?.bytes ?? 0,
+    wavBytes: filesOf.get(s.id)?.wavBytes ?? null,
   }));
 }
 
@@ -59,6 +74,8 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
     notes: song.notes,
     durationSec: song.duration_sec,
     revision: song.revision,
+    status: songStatus(song, rows.length),
+    missing: song.missing,
     tempoMap: song.tempo_map,
     tempoOffsetSec: song.tempo_offset_sec,
     tracks: await Promise.all(

@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './db/index.ts';
 import { songs, tracks } from './db/schema.ts';
 import { importSong } from './import.ts';
+import { listSongs } from './songs.ts';
 import { resetTestDb, setupTestDb, testManifest } from './test-db.ts';
 
 let db: Db;
@@ -43,7 +44,7 @@ describe('API-4 import', () => {
     expect(Object.fromEntries(rows.map((s) => [s.slug, s.setlist_position]))).toEqual({ a: 1, b: 2, c: 9 });
   });
 
-  it('API-4: an admin displayName edit survives a re-import', async () => {
+  it('API-4: admin mix defaults survive a re-import; the track name comes from the file', async () => {
     const m = testManifest('dream');
     const { songId } = await importSong(db, m);
     await db.update(tracks).set({ display_name: 'Edited', color: '#123456', default_gain_db: -3 }).where(eq(tracks.slot, 'BASS'));
@@ -52,7 +53,7 @@ describe('API-4 import', () => {
     changed.tracks[1]!.displayName = 'From manifest';
     await importSong(db, changed);
     const bass = (await trackRows(songId)).find((t) => t.slot === 'BASS')!;
-    expect(bass).toMatchObject({ display_name: 'Edited', color: '#123456', default_gain_db: -3, content_hash: 'b'.repeat(64) });
+    expect(bass).toMatchObject({ display_name: 'From manifest', color: '#123456', default_gain_db: -3, content_hash: 'b'.repeat(64) });
   });
 
   it('API-4: a re-import without a slot deletes that track', async () => {
@@ -72,12 +73,13 @@ describe('API-4 import', () => {
     expect((await trackRows(songId))[0]).toMatchObject({ wav_key: null, wav_bytes: null });
   });
 
-  it("API-4: replaceOnly ['BASS'] touches only BASS", async () => {
-    const { songId } = await importSong(db, testManifest('dream', ['LV', 'KEYS', 'BASS']));
-    const m = testManifest('dream', ['LV', 'BASS'], { replaceOnly: ['BASS'] });
-    for (const t of m.tracks) t.contentHash = 'c'.repeat(64);
-    await importSong(db, m);
-    const hashes = Object.fromEntries((await trackRows(songId)).map((t) => [t.slot, t.content_hash[0]]));
-    expect(hashes).toEqual({ LV: 'a', KEYS: 'a', BASS: 'c' });
+  it('SL-4: offline, then switched on with a stem missing, then complete', async () => {
+    const status = async () => (await listSongs(null)).map((s) => [s.status, s.missing, s.bytes]);
+    await importSong(db, testManifest('dream', [], { online: false, missing: ['LV', 'BASS'], tempoMidiKey: undefined }));
+    expect(await status()).toEqual([['offline', ['LV', 'BASS'], 0]]);
+    await importSong(db, testManifest('dream', ['LV'], { missing: ['BASS'] }));
+    expect(await status()).toEqual([['error', ['BASS'], 1000]]);
+    await importSong(db, testManifest('dream', ['LV', 'BASS']));
+    expect(await status()).toEqual([['online', [], 2000]]);
   });
 });

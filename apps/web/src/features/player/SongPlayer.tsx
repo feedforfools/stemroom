@@ -41,7 +41,7 @@ const t = en.player;
 // Adapt the stock colors to the console. Keep any custom colors from the song editor.
 const palette: Record<TrackSlot, string> = {
   LV: '#ffcb75', BV1: '#ffb565', BV2: '#ffe197', KEYS: '#ff8955', GTR: '#ff9672',
-  BASS: '#c4adff', DRUMS: '#81d3bf', BACKING: '#96bfff', SPARE1: '#9cdbef', SPARE2: '#f69aa9',
+  BASS: '#c4adff', DRUMS: '#81d3bf', BACKING: '#96bfff', SPARE1: '#9cdbef', SPARE2: '#f69aa9', CUES: '#d6d9c4',
 };
 const trackColor = ({ slot, color }: SongManifest['tracks'][number]) => color === SLOT_COLORS[slot] ? palette[slot] : color;
 // Test hook (plan section 12): window.__stemroom is never exposed in a normal production build.

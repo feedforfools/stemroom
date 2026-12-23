@@ -40,6 +40,8 @@ const result = await importSong(db, {
   durationSec: 30,
   tempoMap: midiToTempoMap(new Uint8Array(readFileSync(join(dir, 'tempo.mid'))), 30),
   tempoMidiKey: 'songs/fixture/tempo.mid',
+  online: true,
+  missing: [],
   tracks: [
     track('LV', 'Lead vocal', 'vocals', 1),
     track('KEYS', 'Keys', 'keys', 2),

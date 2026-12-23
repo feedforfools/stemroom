@@ -1,32 +1,60 @@
 import { createHash } from 'node:crypto';
-import { InstrumentRole, TrackSlot } from '@stemroom/shared';
+import { SLOT_DEFAULT_NAMES, TrackSlot } from '@stemroom/shared';
 import { z } from 'zod';
 
+// ST-7: song.yaml. The folder name gives the title and the place in the setlist.
 export const SongYaml = z
   .object({
-    slug: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
-    title: z.string().min(1),
+    online: z.boolean().default(false), // SL-4
+    stems: z
+      .array(z.string().trim().regex(/^[^/\\:*?"<>|]+$/, 'not usable as a file name'))
+      .min(1)
+      .refine((s) => new Set(s.map(nameKey)).size === s.length, { message: 'a stem is listed twice' }),
+    title: z.string().min(1).optional(),
     artist: z.string().optional(),
     key: z.string().optional(),
     transposeSemitones: z.int32().optional(),
-    setlistPosition: z.number().int().min(1).optional(),
-    tempoMidi: z.string().min(1),
-    tracks: z
-      .partialRecord(
-        TrackSlot,
-        z
-          .object({
-            file: z.string().min(1),
-            name: z.string().min(1),
-            role: InstrumentRole,
-            channels: z.enum(['mono', 'stereo', 'auto']).default('auto'),
-          })
-          .strict(),
-      )
-      .refine((t) => Object.keys(t).length > 0, { message: 'at least one track is required' }),
   })
   .strict();
 export type SongYaml = z.infer<typeof SongYaml>;
+
+/** Names match without case; macOS may store accents in decomposed form. */
+export function nameKey(name: string): string {
+  return name.trim().normalize('NFC').toLowerCase();
+}
+
+/** '03 Dream Big' -> position 3, title 'Dream Big', slug 'dream-big'. */
+export function parseFolderName(name: string): { position?: number; title: string; slug: string } {
+  const m = /^(\d+)[\s._-]+(.+)$/.exec(name.normalize('NFC'));
+  const title = (m?.[2] ?? name.normalize('NFC')).trim();
+  const slug = title.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!slug) throw new Error(`folder "${name}": the name needs at least one letter or digit (a-z, 0-9)`);
+  return { ...(m && { position: Number(m[1]) }), title, slug };
+}
+
+/** Standard names get their own slot; up to two other names use the spare slots, in the order of the list. */
+export function assignSlots(stems: string[]): { name: string; slot: TrackSlot }[] {
+  const standard = new Map(TrackSlot.options.map((s) => [nameKey(SLOT_DEFAULT_NAMES[s]), s]));
+  const used = new Set(stems.map((n) => standard.get(nameKey(n))));
+  const spare = (['SPARE1', 'SPARE2'] as const).filter((s) => !used.has(s));
+  return stems.map((name) => {
+    const slot = standard.get(nameKey(name)) ?? spare.shift();
+    if (!slot) {
+      throw new Error(`stems: "${name}" is one custom name too many (2 at most). Standard names: ${Object.values(SLOT_DEFAULT_NAMES).join(', ')}`);
+    }
+    return { name, slot };
+  });
+}
+
+/** Adds each sample at its start; samples may overlap. The result is clipped to the -1..1 range. */
+export function mixCues(cues: { sec: number; sample: Float32Array }[], durationSec: number, sampleRate: number): Float32Array {
+  const out = new Float32Array(Math.round(durationSec * sampleRate));
+  for (const { sec, sample } of cues) {
+    const at = Math.round(sec * sampleRate);
+    for (let i = 0; i < sample.length && at + i < out.length; i++) out[at + i]! += sample[i]!;
+  }
+  return out.map((v) => Math.max(-1, Math.min(1, v)));
+}
 
 export function formatIssues(error: z.ZodError): string {
   return error.issues.map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`).join('\n');
@@ -34,11 +62,13 @@ export function formatIssues(error: z.ZodError): string {
 
 export const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
+// ST-2: the bucket mirrors the song folder, with the slug as the folder name.
 export const objectKeys = {
-  track: (slug: string, slot: TrackSlot, hash: string) => `songs/${slug}/tracks/${slot}-${hash.slice(0, 16)}.m4a`,
-  wav: (slug: string, slot: TrackSlot, hash: string) => `songs/${slug}/wav/${slot}-${hash.slice(0, 16)}.wav`,
-  peaks: (slug: string, slot: TrackSlot, hash: string) => `songs/${slug}/peaks/${slot}-${hash.slice(0, 16)}.peaks`,
-  tempo: (slug: string, hash: string) => `songs/${slug}/tempo-${hash.slice(0, 16)}.mid`,
+  yaml: (slug: string) => `${slug}/song.yaml`,
+  midi: (slug: string, file: string) => `${slug}/midi/${file}`,
+  aac: (slug: string, name: string) => `${slug}/aac/${name}.m4a`,
+  wav: (slug: string, name: string) => `${slug}/wav/${name}.wav`,
+  peaks: (slug: string, name: string) => `${slug}/peaks/${name}.peaks`,
 };
 
 /** Interleaved samples to interleaved [min, max] Int8 pairs, 100 windows per second. */
@@ -69,15 +99,4 @@ export function parsePeakLevelDb(stderr: string): number {
   const last = matches.at(-1)?.[1];
   if (last === undefined) throw new Error('could not find "Peak level dB" in ffmpeg astats output');
   return last.toLowerCase().endsWith('inf') ? -Infinity : Number(last);
-}
-
-export function parseOnly(value: string, available: TrackSlot[]): TrackSlot[] {
-  const slots: TrackSlot[] = [];
-  for (const raw of value.split(',').map((s) => s.trim())) {
-    const parsed = TrackSlot.safeParse(raw);
-    if (!parsed.success) throw new Error(`--only: unknown slot "${raw}"`);
-    if (!available.includes(parsed.data)) throw new Error(`--only: slot ${parsed.data} is not in song.yaml`);
-    if (!slots.includes(parsed.data)) slots.push(parsed.data);
-  }
-  return slots;
 }

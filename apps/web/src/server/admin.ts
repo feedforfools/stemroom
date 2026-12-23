@@ -53,7 +53,7 @@ export async function getAdminSong(id: string): Promise<AdminSong> {
     .innerJoin(members, eq(members.id, mixes.member_id))
     .where(eq(mixes.song_id, id))
     .orderBy(desc(mixes.updated_at));
-  const first = rows[0];
+  const first = rows[0] && { ...rows[0], cacheKey: trackDto(rows[0]).objectKey };
   return {
     song: { id: s.id, title: s.title, artist: s.artist, key: s.music_key, transposeSemitones: s.transpose_semitones, notes: s.notes, durationSec: s.duration_sec },
     tempoMap: s.tempo_map,
@@ -62,7 +62,7 @@ export async function getAdminSong(id: string): Promise<AdminSong> {
     firstTrack: first
       ? {
           slot: first.slot,
-          objectKey: first.object_key,
+          objectKey: first.cacheKey,
           url: await signGet(first.object_key),
           channels: first.channels as 1 | 2,
           durationSec: first.duration_sec,

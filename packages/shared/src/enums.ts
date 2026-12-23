@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const TrackSlot = z.enum(['LV', 'BV1', 'BV2', 'KEYS', 'GTR', 'DRUMS', 'BASS', 'BACKING', 'SPARE1', 'SPARE2']);
+export const TrackSlot = z.enum(['LV', 'BV1', 'BV2', 'KEYS', 'GTR', 'DRUMS', 'BASS', 'BACKING', 'SPARE1', 'SPARE2', 'CUES']);
 export type TrackSlot = z.infer<typeof TrackSlot>;
 
 export const InstrumentRole = z.enum(['vocals', 'keys', 'guitar', 'drums', 'bass', 'other']);
@@ -20,6 +20,21 @@ export const SLOT_DEFAULT_NAMES: Record<TrackSlot, string> = {
   BACKING: 'Backing track',
   SPARE1: 'Spare 1',
   SPARE2: 'Spare 2',
+  CUES: 'Cues',
+};
+
+export const SLOT_ROLES: Record<TrackSlot, InstrumentRole> = {
+  LV: 'vocals',
+  BV1: 'vocals',
+  BV2: 'vocals',
+  KEYS: 'keys',
+  GTR: 'guitar',
+  DRUMS: 'drums',
+  BASS: 'bass',
+  BACKING: 'other',
+  SPARE1: 'other',
+  SPARE2: 'other',
+  CUES: 'other',
 };
 
 // Fixed mixer colors per slot; readable on a dark background.
@@ -34,4 +49,5 @@ export const SLOT_COLORS: Record<TrackSlot, string> = {
   BACKING: '#94a3b8',
   SPARE1: '#2dd4bf',
   SPARE2: '#f87171',
+  CUES: '#e2e8f0',
 };

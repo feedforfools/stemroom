@@ -11,6 +11,12 @@ function dedupeByTick<T extends { tick: number }>(xs: T[]): T[] {
   return [...byTick.values()].sort((a, b) => a.tick - b.tick);
 }
 
+// Notes of all tracks, in quarter notes from the start, so the file may use another PPQ than the tempo map.
+export function midiNotes(data: Uint8Array): { quarter: number; note: number }[] {
+  const midi = new Midi(data);
+  return midi.tracks.flatMap((t) => t.notes.map((n) => ({ quarter: n.ticks / midi.header.ppq, note: n.midi })));
+}
+
 export function midiToTempoMap(data: Uint8Array, durationSec: number): TempoMap {
   const { header } = new Midi(data);
 

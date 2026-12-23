@@ -32,6 +32,7 @@ export const trackSlot = pgEnum('track_slot', [
   'BACKING',
   'SPARE1',
   'SPARE2',
+  'CUES',
 ]);
 
 export const instrumentRole = pgEnum('instrument_role', ['vocals', 'keys', 'guitar', 'drums', 'bass', 'other']);
@@ -57,7 +58,9 @@ export const songs = pgTable('songs', {
   setlist_position: integer().notNull(),
   duration_sec: doublePrecision().notNull(), // length of the audio files
   tempo_map: jsonb().$type<TempoMap>().notNull(),
-  tempo_midi_key: text().notNull(), // R2 key of the source MIDI
+  tempo_midi_key: text(), // R2 key of the source MIDI. Null = not uploaded yet.
+  is_online: boolean().notNull().default(true), // 'online' in song.yaml
+  missing: text().array().notNull().default(sql`'{}'`), // what song.yaml expects and the folder did not have
   tempo_offset_sec: doublePrecision().notNull().default(0), // song time of MIDI tick 0
   revision: integer().notNull().default(1), // +1 on each import of this song
   is_archived: boolean().notNull().default(false),

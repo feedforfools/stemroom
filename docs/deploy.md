@@ -70,14 +70,14 @@ Port 3100 is the e2e suite. Preview deployments get other URLs; add one only if 
 ## 5. First content
 
 1. Open the app, enter the band password, then go to `/admin` with the admin password and add the members (Members page).
-2. Import songs from your computer. In `tools/ingest/.env` set `APP_URL` to the Vercel URL and `ADMIN_API_TOKEN` to the production token, then for each song folder:
+2. Import songs from your computer. In `tools/ingest/.env` set `APP_URL` to the Vercel URL and `ADMIN_API_TOKEN` to the production token, then (see `docs/setlist-folder.md`):
 
    ```bash
-   pnpm ingest <song folder>
+   pnpm ingest "<setlist folder>"
    ```
 
-   Files already in R2 (same content hash) are reused.
-3. Order the setlist on `/admin/songs`.
+   Files already in R2 (same content hash) are not uploaded again.
+3. The numbers of the song folders give the order.
 
 ## 6. Check
 

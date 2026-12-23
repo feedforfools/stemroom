@@ -1,33 +1,36 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
-import { computePeaks, objectKeys, parseOnly, parsePeakLevelDb, SongYaml } from './lib.ts';
-
-const fixtureYaml = parse(
-  readFileSync(new URL('../../../fixtures/out/fixture-song/song.yaml', import.meta.url), 'utf8'),
-) as Record<string, unknown>;
+import { assignSlots, computePeaks, mixCues, parseFolderName, parsePeakLevelDb, SongYaml } from './lib.ts';
 
 describe('SongYaml', () => {
-  it('accepts the fixture and defaults channels to auto', () => {
-    const r = SongYaml.safeParse(fixtureYaml);
-    expect(r.success).toBe(true);
-    expect(r.data?.tracks.KEYS?.channels).toBe('auto');
+  it('needs only a stems list, and is offline by default', () => {
+    expect(SongYaml.parse({ stems: ['Bass'] })).toEqual({ online: false, stems: ['Bass'] });
   });
-  it('rejects unknown keys, bad slug, bad role, missing tracks', () => {
-    expect(SongYaml.safeParse({ ...fixtureYaml, extra: 1 }).success).toBe(false);
-    expect(SongYaml.safeParse({ ...fixtureYaml, slug: 'Bad_Slug' }).success).toBe(false);
-    expect(SongYaml.safeParse({ ...fixtureYaml, tracks: { LV: { file: 'a.wav', name: 'x', role: 'kazoo' } } }).success).toBe(false);
-    expect(SongYaml.safeParse({ ...fixtureYaml, tracks: undefined }).success).toBe(false);
-    expect(SongYaml.safeParse({ ...fixtureYaml, tracks: {} }).success).toBe(false);
+  it('rejects unknown keys, no stems, a stem listed twice and names that cannot be files', () => {
+    for (const bad of [{ stems: ['Bass'], extra: 1 }, {}, { stems: [] }, { stems: ['Bass', 'bass'] }, { stems: ['a/b'] }]) {
+      expect(SongYaml.safeParse(bad).success).toBe(false);
+    }
   });
 });
 
-describe('objectKeys', () => {
-  it('builds ST-2 keys with the 16-char hash prefix', () => {
-    const h = 'abcdef0123456789ffff';
-    expect(objectKeys.track('s', 'BASS', h)).toBe('songs/s/tracks/BASS-abcdef0123456789.m4a');
-    expect(objectKeys.peaks('s', 'BASS', h)).toBe('songs/s/peaks/BASS-abcdef0123456789.peaks');
-    expect(objectKeys.tempo('s', h)).toBe('songs/s/tempo-abcdef0123456789.mid');
+describe('parseFolderName', () => {
+  it('splits the number from the title and makes a slug', () => {
+    expect(parseFolderName('03 Dream Big')).toEqual({ position: 3, title: 'Dream Big', slug: 'dream-big' });
+    expect(parseFolderName("12 - Perche\u0301 no? (Don't)")).toEqual({ position: 12, title: "Perch\u00e9 no? (Don't)", slug: 'perche-no-dont' });
+    expect(parseFolderName('1979')).toEqual({ title: '1979', slug: '1979' });
+  });
+});
+
+describe('assignSlots', () => {
+  it('maps standard names, and other names to the spare slots', () => {
+    expect(assignSlots(['lead vocal', 'Percussion', 'Bass', 'Strings']).map((s) => s.slot)).toEqual(['LV', 'SPARE1', 'BASS', 'SPARE2']);
+    expect(() => assignSlots(['a', 'b', 'c'])).toThrow(/"c" is one custom name too many/);
+  });
+});
+
+describe('mixCues', () => {
+  it('places samples, adds overlaps, clips, and cuts at the end', () => {
+    const s = new Float32Array([0.75, 0.75]);
+    expect([...mixCues([{ sec: 0.1, sample: s }, { sec: 0.2, sample: s }, { sec: 0.4, sample: s }], 0.5, 10)]).toEqual([0, 0.75, 1, 0.75, 0.75]);
   });
 });
 
@@ -58,16 +61,5 @@ describe('parsePeakLevelDb', () => {
   });
   it('throws when absent', () => {
     expect(() => parsePeakLevelDb('nothing')).toThrow();
-  });
-});
-
-describe('parseOnly', () => {
-  const available = ['LV', 'BASS'] as const;
-  it('parses a list', () => {
-    expect(parseOnly('BASS,LV', [...available])).toEqual(['BASS', 'LV']);
-  });
-  it('rejects unknown slots and slots not in song.yaml', () => {
-    expect(() => parseOnly('NOPE', [...available])).toThrow(/unknown slot/);
-    expect(() => parseOnly('KEYS', [...available])).toThrow(/not in song.yaml/);
   });
 });

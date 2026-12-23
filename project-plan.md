@@ -23,7 +23,7 @@ This document is the build contract for a team of coding agents. Requirements ha
 
 ### Tracks per song
 
-A song has at most 10 audio tracks in fixed slots, plus 2 generated tracks:
+A song has at most 11 audio tracks in fixed slots, plus 2 generated tracks:
 
 | Slot | Default name | Typical content | Channels |
 | --- | --- | --- | --- |
@@ -35,7 +35,8 @@ A song has at most 10 audio tracks in fixed slots, plus 2 generated tracks:
 | `DRUMS` | Drums | Drum part | Stereo |
 | `BASS` | Bass | Bass part | Mono |
 | `BACKING` | Backing track | Mix of all parts that nobody plays live | Stereo |
-| `SPARE1`, `SPARE2` | Spare 1, Spare 2 | Extra parts, usually empty | Any |
+| `SPARE1`, `SPARE2` | Any name | Extra parts, usually empty | Any |
+| `CUES` | Cues | Spoken cues, made from `cues.mid` (ST-8) or a WAV | Mono |
 | `CLICK` (generated) | Click | Metronome from the tempo map | Mono |
 | `COUNT` (generated) | Count-in | Count before playback starts | Mono |
 
@@ -96,6 +97,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **SL-1 (MUST)**: `/` shows all songs that are not archived, in setlist order. Each row shows position, title, artist, duration, key (if set), and the number of open comment threads.
 - **SL-2 (MUST)**: A click on a row opens `/songs/[slug]`.
 - **SL-3 (SHOULD)**: A row shows a dot when the song has comments that the current member has not seen (see `member_song_visits`).
+- **SL-4 (MUST)**: Each row shows a status. **Online**: complete and switched on; only these songs open. **Offline**: not switched on yet; the row lists what it waits for. **Error**: switched on, but a listed file is missing; the row lists it. The address of a song that is not online shows the same message in place of the player.
 
 ### Loading (LD)
 
@@ -104,7 +106,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **LD-3 (MUST)**: Before decode, the engine calculates the decoded size (`duration × channels × sampleRate × 4 bytes`) of all tracks. If the total is more than the memory budget (section 4), the UI shows a warning and offers light mode (`LD-5`).
 - **LD-4 (MUST)**: When the user leaves a song page, the engine stops playback and drops all references to the decoded buffers of that song.
 - **LD-5 (SHOULD)**: Light mode: the engine decodes a track only when it is audible (not muted, and solo rules allow it). Unmute of a track that is not decoded shows a spinner on that track until it plays.
-- **LD-6 (MUST)**: The browser stores downloaded track files in Cache Storage, keyed by the object key (which contains the content hash). The next load of the same file uses the cache and does not download again.
+- **LD-6 (MUST)**: The browser stores downloaded track files in Cache Storage, keyed by the object key plus the content hash. The next load of the same file uses the cache and does not download again.
 
 ### Mixer (MIX)
 
@@ -187,7 +189,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 
 ## 4. Non-functional requirements
 
-The full set fits in less than 1 GB of storage. One typical song needs about 450 MB of browser memory when decoded. Memory, not CPU, sets the limits on phones.
+The compressed set needs about 1 to 2 GB of storage; the WAV files need far more. One typical song needs about 450 MB of browser memory when decoded. Memory, not CPU, sets the limits on phones.
 
 ### Size assumptions
 
@@ -199,11 +201,11 @@ The full set fits in less than 1 GB of storage. One typical song needs about 450
 
 | Item | Rule | Typical song (3:15) | Full set (25 songs) |
 | --- | --- | --- | --- |
-| Stored audio, AAC | Stereo 128 kbps ≈ 0.96 MB/min; mono 96 kbps ≈ 0.72 MB/min | ≈ 22 MB | ≈ 550 MB |
-| Worst case, 10 stereo tracks | 10 × 0.96 MB/min | ≈ 31 MB | ≈ 780 MB |
-| First load of one song | Download of all its tracks | 22 to 31 MB | Not applicable |
+| Stored audio, AAC | Stereo 256 kbps ≈ 1.92 MB/min; mono 128 kbps ≈ 0.96 MB/min | ≈ 37 MB | ≈ 940 MB |
+| Worst case, 10 stereo tracks | 10 × 1.92 MB/min | ≈ 62 MB | ≈ 1.6 GB |
+| First load of one song | Download of all its tracks | 37 to 62 MB | Not applicable |
 
-The Cloudflare R2 free tier (10 GB) holds the full set many times. The WAV source files are also in R2, for downloads (DL-6). They are much larger: about 10 MB/min for a stereo 44.1 kHz / 16-bit track and 17 MB/min at 48 kHz / 24-bit, so a full set can pass the free tier.
+The Cloudflare R2 free tier (10 GB) holds the full set many times. The WAV source files are also in R2, for downloads (DL-6). They are much larger: about 10 MB/min for a stereo 44.1 kHz / 16-bit track and 17 MB/min at 48 kHz / 24-bit, so a full set can pass the free tier (26 songs of 4 minutes with 8 stereo stems: 9 GB at 44.1/16, 14 GB at 48/24).
 
 ### Memory budget (calculated)
 
@@ -344,7 +346,9 @@ CREATE TABLE songs (
   setlist_position  integer NOT NULL,
   duration_sec      double precision NOT NULL, -- length of the audio files
   tempo_map         jsonb NOT NULL,            -- TempoMap, see section 7
-  tempo_midi_key    text NOT NULL,             -- R2 key of the source MIDI
+  tempo_midi_key    text,                      -- R2 key of the source MIDI; NULL = not uploaded yet
+  is_online         boolean NOT NULL DEFAULT true, -- 'online' in song.yaml (SL-4)
+  missing           text[] NOT NULL DEFAULT '{}',  -- stems and files that are expected but not there
   tempo_offset_sec  double precision NOT NULL DEFAULT 0, -- song time of MIDI tick 0
   revision          integer NOT NULL DEFAULT 1, -- +1 on each import of this song
   is_archived       boolean NOT NULL DEFAULT false,
@@ -445,21 +449,23 @@ The loop region is not saved. It lives only in the page session.
 
 ## 7. Storage and ingest pipeline
 
-The admin exports stems and one tempo MIDI file from the DAW, puts them in a folder with a `song.yaml`, and runs `pnpm ingest <folder>`. The CLI makes AAC files and peaks, uploads them to R2, and registers the song through the admin API.
+The admin keeps one setlist folder on the computer and runs `pnpm ingest <setlist folder>` after each change. The CLI makes the AAC files, peaks and cues, uploads what changed to R2, and registers each song through the admin API. See `docs/setlist-folder.md` for the user guide.
 
 ### R2 bucket
 
 - **ST-1 (MUST)**: The bucket is private. Public access and the `r2.dev` domain stay off.
-- **ST-2 (MUST)**: Object keys contain the content hash, so an object never changes after upload:
+- **ST-2 (MUST)**: Each root folder is one song. It mirrors the local song folder; the folder name is the slug, without the setlist number, so a new order uploads nothing:
 
 ```
-songs/<song-id>/tracks/<slot>-<sha256[0..16]>.m4a
-songs/<song-id>/wav/<slot>-<sha256[0..16]>.wav
-songs/<song-id>/peaks/<slot>-<sha256[0..16]>.peaks
-songs/<song-id>/tempo-<sha256[0..16]>.mid
+dream-big/song.yaml
+dream-big/midi/tempo.mid
+dream-big/midi/cues.mid
+dream-big/aac/Lead vocal.m4a
+dream-big/wav/Lead vocal.wav
+dream-big/peaks/Lead vocal.peaks
 ```
 
-- **ST-3 (MUST)**: Upload headers: `Content-Type: audio/mp4` (tracks), `audio/wav` (source WAV), `application/octet-stream` (peaks), `audio/midi` (MIDI), and `Cache-Control: public, max-age=31536000, immutable` on all.
+- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/wav`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`.
 - **ST-4 (MUST)**: The web app makes presigned `GET` URLs that expire after 6 hours. R2 presigned URLs work only on the S3 API domain `<ACCOUNT_ID>.r2.cloudflarestorage.com`, not on custom domains. The longest allowed expiry is 7 days.
 - **ST-5 (MUST)**: Bucket CORS rule (the browser calls `fetch()` on the presigned URLs):
 
@@ -475,48 +481,36 @@ songs/<song-id>/tempo-<sha256[0..16]>.mid
 
 - **ST-6 (MUST)**: Downloads (DL-1) do not need a `Content-Disposition` header from R2. The browser already holds the file (Cache Storage), makes a `Blob` URL, and sets the file name with `<a download="…">`.
 
-### Input folder
+### Setlist folder
 
 ```
-dream-big/
-  song.yaml
-  tempo.mid
-  LV.wav  BV1.wav  BV2.wav  KEYS.wav  GTR.wav  DRUMS.wav  BASS.wav  BACKING.wav
+My Setlist/
+  _cues/                     36 Verse.wav, 37 Chorus.wav, …
+  01 Dream Big/
+    song.yaml
+    midi/                    tempo.mid, cues.mid (optional)
+    wav/                     Lead vocal.wav, Keys.wav, Bass.wav, …
+    aac/                     made by the CLI
 ```
 
-```yaml
-# song.yaml
-slug: dream-big
-title: Dream Big
-artist: <artist>
-key: F#m                # optional
-setlistPosition: 3      # optional; default = end of the list
-tempoMidi: tempo.mid
-tracks:
-  LV:      { file: LV.wav,      name: Lead vocal, role: vocals, channels: mono }
-  BV1:     { file: BV1.wav,     name: BV 1,       role: vocals }
-  KEYS:    { file: KEYS.wav,    name: Keys,       role: keys }
-  BASS:    { file: BASS.wav,    name: Bass,       role: bass, channels: mono }
-  BACKING: { file: BACKING.wav, name: Backing,    role: other }
-  # channels: mono | stereo | auto (default auto)
-```
+- **ST-7 (MUST)**: The folder name gives the setlist position, the title and the slug. `song.yaml` lists the stems that the song needs, and `online: true` switches it on. A WAV has the name of its stem, which is also the track name in the player. Standard names have fixed slots; two other names are possible (`SPARE1`, `SPARE2`). A WAV that is not in the list stops the import of that song. A stem that is not there yet is reported as missing (SL-4).
+- **ST-8 (SHOULD)**: `cues.mid` holds one note per cue. The CLI plays the sample whose file name starts with that MIDI note number and writes one mono "Cues" stem, on the tempo map of `tempo.mid`. A `wav/Cues.wav` is used in its place when it is there.
 
-Export rule for the admin: export all stems and the tempo MIDI from the same DAW start point. Then song time 0 = MIDI tick 0 and `tempo_offset_sec` stays 0.
+Export rule for the admin: export all stems and MIDI from the same DAW start point. Then song time 0 = MIDI tick 0 and `tempo_offset_sec` stays 0.
 
 ### CLI steps
 
-1. Validate `song.yaml` with zod. Check that each file exists and that `ffmpeg` and `ffprobe` are on the `PATH`.
-2. Probe each file (`ffprobe`). Find the longest duration. If two files differ by more than 50 ms, print a warning that names them.
-3. For `channels: auto`, detect mono: compare left and right channels (`ffmpeg` `astats` on the difference). If they are equal within −90 dB, treat the file as mono.
-4. Transcode each file: pad with silence to the longest duration, resample to 44.1 kHz, encode AAC-LC in `.m4a` (`-c:a aac -b:a 128k` stereo, `96k` mono, `-movflags +faststart`).
-5. Compute peaks from the encoded file, decoded again with `ffmpeg`: 100 min/max pairs per second, both channels merged, stored as `Int8Array` (interleaved min, max). A 6-minute track gives a 72 KB file.
-6. Parse `tempo.mid` into a `TempoMap` (below).
-7. Compute SHA-256 of each output file. Skip upload when the object already exists (`HEAD`).
-8. Upload files to R2 (ST-2, ST-3).
-9. Call `POST /api/admin/import` with the manifest (section 8). The server creates or updates the song and its tracks in one transaction and adds 1 to `songs.revision`.
-10. Print a summary: tracks, sizes, durations, tempo events, markers, song URL.
+For each song folder (one bad song does not stop the others):
 
-Options: `--dry-run` (steps 1 to 7, no upload), `--only BASS,LV` (replace only these slots), `--keep-temp` (keep the encoded files for checks).
+1. Validate `song.yaml` and the file names. Check that `ffmpeg` and `ffprobe` are on the `PATH`.
+2. Probe each WAV. The longest one gives the song length; print a warning for a stem that is more than 50 ms shorter.
+3. Parse `tempo.mid` into a `TempoMap` (below) and render the cues.
+4. Transcode each WAV: detect stereo files with two equal channels (−90 dB) and make them mono, pad with silence to the song length, 44.1 kHz, AAC-LC at 256 kbps stereo or 128 kbps mono. Skip a file in `aac/` that was made from the same WAV.
+5. Compute peaks from the encoded file: 100 min/max pairs per second, `Int8Array`.
+6. Upload the files whose SHA-256 is not the one in R2.
+7. Call `POST /api/admin/import` with the manifest (section 8). The server updates the song in one transaction. The folder decides position, title, artist, key and track names; colors, levels, pans and notes from the admin stay.
+
+Options: `--dry-run` (no upload), `--keep-temp`.
 
 ### TempoMap
 
@@ -613,11 +607,10 @@ type Comment = {
 type ImportManifest = {
   slug: string; title: string; artist?: string; key?: string; setlistPosition?: number;
   durationSec: number;
-  tempoMap: TempoMap; tempoMidiKey: string;
+  tempoMap: TempoMap; tempoMidiKey?: string; online: boolean; missing: string[];
   tracks: { slot: TrackSlot; displayName: string; role: InstrumentRole;
             objectKey: string; peaksKey: string; contentHash: string;
             bytes: number; channels: 1 | 2; sampleRate: number; durationSec: number }[];
-  replaceOnly?: TrackSlot[];                  // --only: keep the other tracks
 };
 ```
 

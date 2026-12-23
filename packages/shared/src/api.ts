@@ -35,6 +35,10 @@ export type MemberInput = z.infer<typeof MemberInput>;
 export const MemberPatch = MemberInput.partial().extend({ isActive: z.boolean().optional() });
 export type MemberPatch = z.infer<typeof MemberPatch>;
 
+// SL-4: offline = not switched on yet; error = switched on, but something is missing. Only online songs open.
+export const SongStatus = z.enum(['online', 'offline', 'error']);
+export type SongStatus = z.infer<typeof SongStatus>;
+
 export const SongListItem = z.object({
   id: z.uuid(),
   slug: z.string(),
@@ -45,6 +49,10 @@ export const SongListItem = z.object({
   setlistPosition: z.number().int(),
   openThreads: z.number().int(),
   hasUnseen: z.boolean(),
+  status: SongStatus,
+  missing: z.array(z.string()), // names of stems and files that song.yaml or the MIDI expects
+  bytes: z.number().int(), // all stems, compressed
+  wavBytes: z.number().int().nullable(), // null = a stem has no WAV
 });
 export type SongListItem = z.infer<typeof SongListItem>;
 
@@ -58,6 +66,8 @@ export const SongManifest = z.object({
   notes: z.string().nullable(),
   durationSec: z.number(),
   revision: z.number().int(),
+  status: SongStatus,
+  missing: z.array(z.string()),
   tempoMap: TempoMap,
   tempoOffsetSec: z.number(),
   tracks: z.array(
@@ -75,7 +85,7 @@ export const SongManifest = z.object({
       durationSec: z.number(),
       bytes: z.number().int(),
       contentHash: z.string(),
-      objectKey: z.string(), // Cache Storage key (LD-6)
+      objectKey: z.string(), // Cache Storage key (LD-6): the R2 key plus the content hash
       audioUrl: z.string(), // presigned, expires at urlsExpireAt
       peaksUrl: z.string(),
       wavUrl: z.string().nullable(), // DL-6: the source WAV, for downloads only; null = not uploaded
@@ -117,7 +127,9 @@ export const ImportManifest = z.object({
   setlistPosition: z.number().int().optional(),
   durationSec: z.number(),
   tempoMap: TempoMap,
-  tempoMidiKey: z.string(),
+  tempoMidiKey: z.string().optional(), // absent = tempo.mid is missing
+  online: z.boolean(),
+  missing: z.array(z.string()),
   tracks: z.array(
     z.object({
       slot: TrackSlot,
@@ -134,7 +146,6 @@ export const ImportManifest = z.object({
       wavBytes: z.number().int().optional(),
     }),
   ),
-  replaceOnly: z.array(TrackSlot).optional(), // --only: keep the other tracks
 });
 export type ImportManifest = z.infer<typeof ImportManifest>;
 

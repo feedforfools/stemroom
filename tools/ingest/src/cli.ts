@@ -3,19 +3,48 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ImportManifest, type TrackSlot } from '@stemroom/shared';
-import { midiToTempoMap } from '@stemroom/tempo';
+import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap } from '@stemroom/shared';
+import { createTimeline, midiNotes, midiToTempoMap } from '@stemroom/tempo';
 import { parse as parseYaml } from 'yaml';
-import { checkTools, decodeF32, isStereoActuallyMono, probe, transcode } from './ffmpeg.ts';
-import { computePeaks, formatIssues, objectKeys, parseOnly, sha256, SongYaml } from './lib.ts';
-import { exists, makeClient, put } from './r2.ts';
+import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, probe, transcode, writeMonoWav } from './ffmpeg.ts';
+import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseFolderName, sha256, SongYaml } from './lib.ts';
+import { makeClient, put, remoteHash } from './r2.ts';
 
-export type Options = { dryRun?: boolean; only?: string; keepTemp?: boolean };
+export type Options = { dryRun?: boolean; keepTemp?: boolean };
 
 const ENV_VARS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'ADMIN_API_TOKEN', 'APP_URL'];
-const USAGE = `Usage: pnpm ingest <folder> [--dry-run] [--only BASS,LV] [--keep-temp] [--help]`;
+const USAGE = `Usage: pnpm ingest <setlist folder or song folder> [--dry-run] [--keep-temp] [--help]`;
+const CUES = SLOT_DEFAULT_NAMES.CUES;
 
 type Upload = { key: string; file: string; contentType: string };
+
+/** File name without extension (see nameKey) -> path, for the files that match. */
+async function filesIn(dir: string, ext: RegExp): Promise<Map<string, string>> {
+  if (!existsSync(dir)) return new Map();
+  const names = (await fs.readdir(dir)).filter((f) => !f.startsWith('.') && ext.test(f));
+  return new Map(names.map((f) => [nameKey(f.replace(ext, '')), path.join(dir, f)]));
+}
+
+/** ST-8: cues.mid plus the samples in _cues ("36 Verse.wav" = MIDI note 36). Returns the notes that have no sample. */
+// ponytail: velocity and note length are ignored, and a tempo offset set in the admin does not move the cues.
+async function renderCues(midi: string, samplesDir: string, map: TempoMap, durationSec: number, raw: string, out: string): Promise<number[]> {
+  const files = await filesIn(samplesDir, /\.(wav|aiff?|mp3|m4a)$/i);
+  const byNote = new Map([...files].flatMap(([name, file]) => (/^\d+/.test(name) ? [[Number.parseInt(name, 10), file] as const] : [])));
+  const timeline = createTimeline(map);
+  const notes = midiNotes(await fs.readFile(midi));
+  const samples = new Map<number, Float32Array>();
+  for (const note of new Set(notes.map((n) => n.note))) {
+    const file = byNote.get(note);
+    if (file) samples.set(note, await decodeF32(file, 1));
+  }
+  const cues = notes.flatMap(({ quarter, note }) => {
+    const sample = samples.get(note);
+    return sample ? [{ sec: timeline.secondsAt(quarter * map.ppq), sample }] : [];
+  });
+  await fs.writeFile(raw, mixCues(cues, durationSec, 44100));
+  await writeMonoWav(raw, out);
+  return [...new Set(notes.map((n) => n.note))].filter((n) => !samples.has(n)).sort((a, b) => a - b);
+}
 
 export async function runIngest(folder: string, opts: Options = {}): Promise<{ manifest: ImportManifest; summary: string }> {
   // 1. validate
@@ -24,12 +53,18 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const parsed = SongYaml.safeParse(parseYaml(await fs.readFile(yamlPath, 'utf8')));
   if (!parsed.success) throw new Error(`song.yaml is invalid:\n${formatIssues(parsed.error)}`);
   const song = parsed.data;
-  const entries = Object.entries(song.tracks) as [TrackSlot, NonNullable<SongYaml['tracks'][TrackSlot]>][];
-  const only = opts.only ? parseOnly(opts.only, entries.map(([s]) => s)) : undefined;
-
-  const files = [song.tempoMidi, ...entries.map(([, t]) => t.file)];
-  const missing = files.filter((f) => !existsSync(path.join(folder, f)));
-  if (missing.length) throw new Error(`files not found in ${folder}: ${missing.join(', ')}`);
+  const { position, title, slug } = parseFolderName(path.basename(path.resolve(folder)));
+  const stems = assignSlots(song.stems);
+  const wavs = await filesIn(path.join(folder, 'wav'), /\.wav$/i);
+  const midis = await filesIn(path.join(folder, 'midi'), /\.midi?$/i);
+  const tempoMid = midis.get('tempo');
+  const cuesMid = midis.get('cues');
+  const cueStem = stems.find((s) => s.slot === 'CUES');
+  if (!cueStem && (cuesMid || wavs.has(nameKey(CUES)))) stems.push({ name: CUES, slot: 'CUES' });
+  const unknown = [...wavs].filter(([k]) => !stems.some((s) => nameKey(s.name) === k)).map(([, f]) => path.basename(f));
+  if (unknown.length) throw new Error(`not in the stems list of song.yaml: ${unknown.join(', ')}`);
+  const unknownMidi = [...midis].filter(([k]) => k !== 'tempo' && k !== 'cues').map(([, f]) => path.basename(f));
+  if (unknownMidi.length) throw new Error(`midi/ takes only tempo.mid and cues.mid, found: ${unknownMidi.join(', ')}`);
   await checkTools();
   if (!opts.dryRun) {
     const unset = ENV_VARS.filter((v) => !process.env[v]);
@@ -37,123 +72,123 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   }
 
   // 2. probe
-  const probes = new Map<TrackSlot, Awaited<ReturnType<typeof probe>>>();
-  for (const [slot, t] of entries) probes.set(slot, await probe(path.join(folder, t.file)));
-  const [longestSlot, longest] = [...probes].reduce((a, b) => (b[1].durationSec > a[1].durationSec ? b : a));
-  const longestSec = longest.durationSec;
-  for (const [slot, t] of entries) {
-    const d = probes.get(slot)!.durationSec;
-    if (longestSec - d > 0.05) {
-      console.warn(
-        `warning: ${t.file} (${d.toFixed(3)} s) is shorter than ${song.tracks[longestSlot]!.file} (${longestSec.toFixed(3)} s) by more than 50 ms`,
-      );
+  const probes = new Map<string, Awaited<ReturnType<typeof probe>>>();
+  for (const [k, file] of wavs) probes.set(k, await probe(file));
+  const longestSec = Math.max(0, ...[...probes.values()].map((p) => p.durationSec));
+  for (const [k, p] of probes) {
+    if (longestSec - p.durationSec > 0.05) {
+      console.warn(`warning: ${path.basename(wavs.get(k)!)} (${p.durationSec.toFixed(3)} s) is more than 50 ms shorter than the longest stem (${longestSec.toFixed(3)} s)`);
     }
   }
 
   const tmp = await fs.mkdtemp(`${os.tmpdir()}/stemroom-ingest-`);
   try {
-    const selected = entries.filter(([s]) => !only || only.includes(s));
-    const rows: string[][] = [['slot', 'name', 'channels', 'size', 'wav', 'duration']];
+    // 3. tempo map and cues
+    const tempoMap: TempoMap = tempoMid
+      ? midiToTempoMap(await fs.readFile(tempoMid), longestSec)
+      : { v: 1, ppq: 480, tempos: [{ tick: 0, bpm: 120 }], timeSignatures: [{ tick: 0, num: 4, den: 4 }], markers: [], endTick: Math.round(longestSec * 960) };
+    const missing = tempoMid ? [] : ['tempo.mid'];
+    if (cuesMid && tempoMid && longestSec > 0 && !wavs.has(nameKey(CUES))) {
+      const out = path.join(tmp, 'cues.wav');
+      const samplesDir = path.join(path.dirname(path.resolve(folder)), '_cues');
+      const noSample = await renderCues(cuesMid, samplesDir, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
+      missing.push(...noSample.map((n) => `cue sample ${n}`));
+      wavs.set(nameKey(CUES), out);
+      probes.set(nameKey(CUES), await probe(out));
+    }
+    missing.unshift(...stems.filter((s) => !wavs.has(nameKey(s.name))).map((s) => s.name)); // SL-4
+
+    const rows: string[][] = [['stem', 'channels', 'aac', 'wav', 'duration']];
     const uploads: Upload[] = [];
     const tracks: ImportManifest['tracks'] = [];
+    const aacDir = opts.dryRun ? path.join(tmp, 'aac') : path.join(folder, 'aac');
+    await fs.mkdir(aacDir, { recursive: true });
 
-    for (const [slot, t] of selected) {
-      const src = path.join(folder, t.file);
-      const p = probes.get(slot)!;
-      // 3. channels
-      let channels: 1 | 2;
-      let note = '';
-      if (p.channels > 2) throw new Error(`${t.file}: ${p.channels} channels, only mono and stereo are supported`);
-      if (t.channels === 'mono') channels = 1;
-      else if (t.channels === 'stereo') {
-        if (p.channels === 1) throw new Error(`${t.file}: channels is stereo but the source is mono`);
-        channels = 2;
-      } else if (p.channels === 1) channels = 1;
-      else {
-        channels = (await isStereoActuallyMono(src)) ? 1 : 2;
-        if (channels === 1) note = ' (auto: mono detected)';
+    for (const { name, slot } of stems) {
+      const src = wavs.get(nameKey(name));
+      if (!src) {
+        rows.push([name, 'missing', '-', '-', '-']);
+        continue;
       }
-      // 4. transcode, 5. peaks
-      const m4a = path.join(tmp, `${slot}.m4a`);
-      await transcode(src, m4a, longestSec, channels);
-      // AAC decodes a few frames past the padded length; trim to the target duration.
+      const p = probes.get(nameKey(name))!;
+      if (p.channels > 2) throw new Error(`${name}.wav: ${p.channels} channels, only mono and stereo are supported`);
+      // 4. transcode, unless aac/ already holds this exact WAV at this length and quality
+      const m4a = path.join(aacDir, `${name}.m4a`);
+      const wavBytes = await fs.readFile(src);
+      const stamp = `${sha256(wavBytes)} ${longestSec} ${BITRATE[1]} ${BITRATE[2]}`;
+      const made = existsSync(m4a) ? await probe(m4a).catch(() => null) : null; // null: a half-written file
+      let channels: 1 | 2;
+      if (made?.comment === stamp) channels = made.channels as 1 | 2;
+      else {
+        channels = p.channels === 1 || (await isStereoActuallyMono(src)) ? 1 : 2;
+        await transcode(src, m4a, longestSec, channels, stamp);
+      }
+      // 5. peaks. AAC decodes a few frames past the padded length; trim to the target duration.
       const decoded = (await decodeF32(m4a, channels)).subarray(0, Math.round(longestSec * 44100) * channels);
-      const peaks = computePeaks(decoded, channels, 44100);
       const peaksFile = path.join(tmp, `${slot}.peaks`);
-      await fs.writeFile(peaksFile, peaks);
-      // 7. hashes
+      await fs.writeFile(peaksFile, computePeaks(decoded, channels, 44100));
       const m4aBytes = await fs.readFile(m4a);
-      const hash = sha256(m4aBytes);
-      const peaksHash = sha256(new Uint8Array(peaks.buffer, peaks.byteOffset, peaks.byteLength));
-      const objectKey = objectKeys.track(song.slug, slot, hash);
-      const peaksKey = objectKeys.peaks(song.slug, slot, peaksHash);
+      const objectKey = objectKeys.aac(slug, name);
+      const peaksKey = objectKeys.peaks(slug, name);
+      const wavKey = objectKeys.wav(slug, name); // DL-6: the source file as it is, for downloads only
       uploads.push(
         { key: objectKey, file: m4a, contentType: 'audio/mp4' },
         { key: peaksKey, file: peaksFile, contentType: 'application/octet-stream' },
+        { key: wavKey, file: src, contentType: 'audio/wav' },
       );
-      // DL-6: the source file as it is, for downloads only. A source in another format has no WAV download.
-      let wav: { wavKey: string; wavBytes: number } | undefined;
-      if (/\.wav$/i.test(t.file)) {
-        const wavBytes = await fs.readFile(src);
-        wav = { wavKey: objectKeys.wav(song.slug, slot, sha256(wavBytes)), wavBytes: wavBytes.byteLength };
-        uploads.push({ key: wav.wavKey, file: src, contentType: 'audio/wav' });
-      }
       tracks.push({
-        ...wav, slot, displayName: t.name, role: t.role, objectKey, peaksKey, contentHash: hash,
-        bytes: m4aBytes.byteLength, channels, sampleRate: 44100, durationSec: longestSec,
+        slot, displayName: name, role: SLOT_ROLES[slot], objectKey, peaksKey, wavKey, wavBytes: wavBytes.byteLength,
+        contentHash: sha256(m4aBytes), bytes: m4aBytes.byteLength, channels, sampleRate: 44100, durationSec: longestSec,
       });
       rows.push([
-        slot, t.name, `${p.channels} -> ${channels}${note}`,
-        `${(m4aBytes.byteLength / 1024).toFixed(0)} KB`, wav ? `${(wav.wavBytes / 1e6).toFixed(1)} MB` : '-', `${longestSec.toFixed(2)} s`,
+        name, `${p.channels} -> ${channels}`, `${(m4aBytes.byteLength / 1e6).toFixed(1)} MB`,
+        `${(wavBytes.byteLength / 1e6).toFixed(1)} MB`, `${longestSec.toFixed(2)} s`,
       ]);
     }
 
-    // 6. tempo map
-    const midi = await fs.readFile(path.join(folder, song.tempoMidi));
-    const tempoMap = midiToTempoMap(midi, longestSec);
-    const tempoMidiKey = objectKeys.tempo(song.slug, sha256(midi));
-    uploads.push({ key: tempoMidiKey, file: path.join(folder, song.tempoMidi), contentType: 'audio/midi' });
+    uploads.push({ key: objectKeys.yaml(slug), file: yamlPath, contentType: 'application/yaml' });
+    if (cuesMid) uploads.push({ key: objectKeys.midi(slug, 'cues.mid'), file: cuesMid, contentType: 'audio/midi' });
+    if (tempoMid) uploads.push({ key: objectKeys.midi(slug, 'tempo.mid'), file: tempoMid, contentType: 'audio/midi' });
 
-    const manifestInput = {
-      slug: song.slug,
-      title: song.title,
+    const manifest = ImportManifest.parse({
+      slug,
+      title: song.title ?? title,
       artist: song.artist,
       key: song.key,
       transposeSemitones: song.transposeSemitones,
-      setlistPosition: song.setlistPosition,
+      setlistPosition: position,
       durationSec: longestSec,
       tempoMap,
-      tempoMidiKey,
+      tempoMidiKey: tempoMid && objectKeys.midi(slug, 'tempo.mid'),
+      online: song.online,
+      missing,
       tracks,
-      replaceOnly: only,
-    };
-    const manifest = ImportManifest.parse(manifestInput);
+    });
 
     const appUrl = process.env.APP_URL?.replace(/\/+$/, '');
-    const sizes = await Promise.all(uploads.map(async (u) => (await fs.stat(u.file)).size));
+    const state = !song.online ? 'offline' : missing.length ? 'ERROR' : 'online';
     const lines = [
+      `${title}: ${state}${missing.length ? `, missing: ${missing.join(', ')}` : ''}`,
       ...table(rows),
-      '',
       `tempo events: ${tempoMap.tempos.length}, time signatures: ${tempoMap.timeSignatures.length}, markers: ${
         tempoMap.markers.length ? tempoMap.markers.map((m) => m.name).join(', ') : 'none'
       }`,
-      `total upload size: ${(sizes.reduce((a, b) => a + b, 0) / 1024).toFixed(0)} KB`,
     ];
-    if (appUrl) lines.push(`song URL: ${appUrl}/songs/${song.slug}`);
+    if (appUrl && state === 'online') lines.push(`song URL: ${appUrl}/songs/${slug}`);
 
     if (!opts.dryRun) {
-      // 8. upload
+      // 6. upload what changed
+      // ponytail: files of a renamed or removed stem stay in the bucket; delete them by hand if space matters.
       const env = process.env;
       const client = makeClient(env);
       for (const u of uploads) {
-        if (await exists(client, env.R2_BUCKET!, u.key)) {
-          console.log(`exists  ${u.key}`);
-          continue;
-        }
-        await put(client, env.R2_BUCKET!, u.key, await fs.readFile(u.file), u.contentType);
-        console.log(`put     ${u.key}`);
+        const body = await fs.readFile(u.file);
+        const hash = sha256(body);
+        if ((await remoteHash(client, env.R2_BUCKET!, u.key)) === hash) continue;
+        await put(client, env.R2_BUCKET!, u.key, body, u.contentType, hash);
+        console.log(`put  ${u.key}`);
       }
-      // 9. register
+      // 7. register
       const res = await fetch(`${appUrl}/api/admin/import`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${env.ADMIN_API_TOKEN}`, 'Content-Type': 'application/json' },
@@ -169,6 +204,21 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   }
 }
 
+/** The folder itself when it is a song, else its song folders in name order. "_" and "." folders are not songs. */
+export async function songFolders(folder: string): Promise<string[]> {
+  if (existsSync(path.join(folder, 'song.yaml'))) return [folder];
+  const dirs = (await fs.readdir(folder, { withFileTypes: true })).filter((d) => d.isDirectory() && !/^[_.]/.test(d.name));
+  if (dirs.length === 0) throw new Error(`${folder}: no song.yaml and no song folders`);
+  const names = dirs.map((d) => d.name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const seen = new Map<string, string>();
+  for (const n of names) {
+    const { slug } = parseFolderName(n);
+    if (seen.has(slug)) throw new Error(`"${seen.get(slug)}" and "${n}" are the same song (${slug})`);
+    seen.set(slug, n);
+  }
+  return names.map((n) => path.join(folder, n));
+}
+
 function table(rows: string[][]): string[] {
   const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => r[i]!.length)));
   return rows.map((r) => r.map((c, i) => c.padEnd(widths[i]!)).join('  ').trimEnd());
@@ -181,7 +231,6 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       'dry-run': { type: 'boolean' },
-      only: { type: 'string' },
       'keep-temp': { type: 'boolean' },
       help: { type: 'boolean' },
     },
@@ -192,9 +241,19 @@ async function main(): Promise<void> {
   }
   if (positionals.length !== 1) throw new Error(USAGE);
   const dryRun = values['dry-run'];
-  const { manifest, summary } = await runIngest(positionals[0]!, { dryRun, only: values.only, keepTemp: values['keep-temp'] });
-  console.log(summary);
-  if (dryRun) console.log(`\n${JSON.stringify(manifest, null, 2)}`);
+  const failed: string[] = [];
+  for (const folder of await songFolders(positionals[0]!)) {
+    // One bad song does not stop the others.
+    try {
+      const { manifest, summary } = await runIngest(folder, { dryRun, keepTemp: values['keep-temp'] });
+      console.log(`${summary}\n`);
+      if (dryRun && process.env.DEBUG === '1') console.log(JSON.stringify(manifest, null, 2));
+    } catch (e) {
+      failed.push(path.basename(folder));
+      console.error(`error: ${path.basename(folder)}: ${e instanceof Error ? e.message : String(e)}\n`);
+    }
+  }
+  if (failed.length) throw new Error(`not imported: ${failed.join(', ')}`);
 }
 
 if (import.meta.main) {

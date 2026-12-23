@@ -4,7 +4,7 @@ import { parsePeakLevelDb } from './lib.ts';
 
 const run = promisify(execFile);
 
-export type Probe = { channels: number; sampleRate: number; durationSec: number };
+export type Probe = { channels: number; sampleRate: number; durationSec: number; comment: string };
 
 export async function checkTools(): Promise<void> {
   for (const tool of ['ffmpeg', 'ffprobe']) {
@@ -22,13 +22,13 @@ export async function probe(file: string): Promise<Probe> {
   ]);
   const json = JSON.parse(stdout) as {
     streams: { codec_type: string; channels?: number; sample_rate?: string; duration?: string }[];
-    format: { duration?: string };
+    format: { duration?: string; tags?: { comment?: string } };
   };
   const s = json.streams.find((x) => x.codec_type === 'audio');
   if (!s?.channels) throw new Error(`${file}: no audio stream`);
   const durationSec = Number(json.format.duration ?? s.duration);
   if (!Number.isFinite(durationSec)) throw new Error(`${file}: unknown duration`);
-  return { channels: s.channels, sampleRate: Number(s.sample_rate), durationSec };
+  return { channels: s.channels, sampleRate: Number(s.sample_rate), durationSec, comment: json.format.tags?.comment ?? '' };
 }
 
 /** True when L-R of a stereo file peaks at or below -90 dB. */
@@ -41,12 +41,20 @@ export async function isStereoActuallyMono(file: string): Promise<boolean> {
   return parsePeakLevelDb(stderr) <= -90;
 }
 
-export async function transcode(src: string, out: string, durationSec: number, channels: 1 | 2): Promise<void> {
+/** 256k stereo / 128k mono: transparent to the ear, and about half the size of 320k MP3. */
+export const BITRATE = { 1: '128k', 2: '256k' } as const;
+
+/** 32-bit float mono samples to a 16-bit WAV. */
+export async function writeMonoWav(raw: string, out: string): Promise<void> {
+  await run('ffmpeg', ['-y', '-v', 'error', '-f', 'f32le', '-ar', '44100', '-ac', '1', '-i', raw, '-bitexact', '-c:a', 'pcm_s16le', out]);
+}
+
+export async function transcode(src: string, out: string, durationSec: number, channels: 1 | 2, comment: string): Promise<void> {
   await run('ffmpeg', [
     '-y', '-v', 'error', '-i', src,
     '-af', `apad=whole_dur=${durationSec}`, '-t', String(durationSec),
     '-ar', '44100', '-ac', String(channels),
-    '-c:a', 'aac', '-b:a', channels === 1 ? '96k' : '128k',
+    '-c:a', 'aac', '-b:a', BITRATE[channels], '-metadata', `comment=${comment}`,
     '-movflags', '+faststart', out,
   ]);
 }

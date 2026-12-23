@@ -13,7 +13,9 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
       transpose_semitones: manifest.transposeSemitones,
       duration_sec: manifest.durationSec,
       tempo_map: manifest.tempoMap,
-      tempo_midi_key: manifest.tempoMidiKey,
+      tempo_midi_key: manifest.tempoMidiKey ?? null,
+      is_online: manifest.online,
+      missing: manifest.missing,
     };
 
     const [existing] = await tx.select().from(songs).where(eq(songs.slug, manifest.slug));
@@ -42,12 +44,9 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
     }
     if (!song) throw new Error('import: song write returned no row');
 
-    const written = manifest.replaceOnly
-      ? manifest.tracks.filter((t) => manifest.replaceOnly!.includes(t.slot))
-      : manifest.tracks;
-
-    for (const t of written) {
+    for (const t of manifest.tracks) {
       const file = {
+        display_name: t.displayName, // the file name is the track name (ST-7)
         object_key: t.objectKey,
         peaks_key: t.peaksKey,
         content_hash: t.contentHash,
@@ -65,7 +64,6 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
           ...file,
           song_id: song.id,
           slot: t.slot,
-          display_name: t.displayName,
           role: t.role,
           color: SLOT_COLORS[t.slot],
           position: TrackSlot.options.indexOf(t.slot),
@@ -73,12 +71,10 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
         .onConflictDoUpdate({ target: [tracks.song_id, tracks.slot], set: file });
     }
 
-    if (!manifest.replaceOnly) {
-      const kept = manifest.tracks.map((t) => t.slot);
-      await tx
-        .delete(tracks)
-        .where(kept.length ? and(eq(tracks.song_id, song.id), notInArray(tracks.slot, kept)) : eq(tracks.song_id, song.id));
-    }
+    const kept = manifest.tracks.map((t) => t.slot);
+    await tx
+      .delete(tracks)
+      .where(kept.length ? and(eq(tracks.song_id, song.id), notInArray(tracks.slot, kept)) : eq(tracks.song_id, song.id));
 
     return { songId: song.id, slug: manifest.slug, revision: song.revision };
   });
