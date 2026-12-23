@@ -24,7 +24,8 @@ import ChannelStrip from './ChannelStrip.tsx';
 import { VFader } from './Controls.tsx';
 import Icon from '../ui/Icon.tsx';
 import { posFromDb } from './taper.ts';
-import { saveBlob } from './download.ts';
+import { fetchChunks, saveBlob, toBlob, zipBlob } from './download.ts';
+import type { Chunks, StemFormat } from './download.ts';
 import { downloadName, formatDb, formatPosition } from './format.ts';
 import { shortcutAllowed } from './keys.ts';
 import LoopBars from './LoopBars.tsx';
@@ -102,6 +103,8 @@ export default function SongPlayer({
   const [failed, setFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
+  const [downloadPct, setDownloadPct] = useState<number | null>(null); // null = no stem download running
+  const downloadAbort = useRef<AbortController | null>(null);
   const [loop, setLoopState] = useState<Region | null>(null); // LP-*: session only, never saved (plan section 6)
   const [loopOn, setLoopOn] = useState(false);
   const [snap, setSnap] = useState(true);
@@ -122,7 +125,7 @@ export default function SongPlayer({
   const visibleThreads = useMemo(() => filterThreads(threads, filter, memberId), [threads, filter, memberId]);
   const openCount = useMemo(() => threads.filter((th) => !th.resolvedAt).length, [threads]);
 
-  const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string> });
+  const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string>, wav: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.wavUrl])) as Record<string, string | null> });
   const loadAudio = useRef<() => Promise<void>>(async () => {});
   // API-3: new signed URLs when the current ones expire within 10 minutes
   const refreshUrls = useCallback(async () => {
@@ -130,7 +133,7 @@ export default function SongPlayer({
     const res = await fetch(`/api/songs/${slug}/urls`, { method: 'POST' });
     if (res.ok) {
       const fresh = (await res.json()) as SignedUrls;
-      urls.current = { expiresAt: fresh.expiresAt, audio: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.audioUrl])) };
+      urls.current = { expiresAt: fresh.expiresAt, audio: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.audioUrl])), wav: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.wavUrl])) };
     }
   }, [slug]);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -304,22 +307,51 @@ export default function SongPlayer({
     onCollapsed: setCollapsed,
   };
 
-  // DL-1, ST-6: the bytes come from Cache Storage when they are there
-  const downloadTrack = useCallback(
-    async (slot: TrackSlot) => {
-      const x = manifest.tracks.find((tr) => tr.slot === slot);
-      if (!x) return;
+  // DL-1, DL-5, DL-6: one stem, or all of them as a ZIP. M4A bytes come from Cache Storage when they are there.
+  const downloadStems = useCallback(
+    async (format: StemFormat, slot: TrackSlot | null) => {
+      const picked = slot ? manifest.tracks.filter((x) => x.slot === slot) : manifest.tracks;
+      const total = picked.reduce((n, x) => n + ((format === 'wav' ? x.wavBytes : x.bytes) ?? 0), 0);
+      const ac = new AbortController();
+      downloadAbort.current = ac;
       setDownloadFailed(false);
-      try {
+      setDownloadPct(0);
+      let done = 0;
+      const count = (n: number) => setDownloadPct(Math.floor(((done += n) / Math.max(1, total)) * 100));
+      const read = async function* (x: SongManifest['tracks'][number]): Chunks {
         await refreshUrls().catch(() => {}); // offline: the cache may still have the file
-        const { bytes } = await loadAudioBytes(x.objectKey, urls.current.audio[slot] ?? x.audioUrl, () => {});
-        saveBlob(new Blob([bytes], { type: 'audio/mp4' }), `${downloadName(manifest.title, x.displayName)}.m4a`);
+        ac.signal.throwIfAborted();
+        if (format === 'm4a') {
+          const { bytes } = await loadAudioBytes(x.objectKey, urls.current.audio[x.slot] ?? x.audioUrl, () => {});
+          ac.signal.throwIfAborted();
+          count(bytes.byteLength);
+          yield new Uint8Array(bytes);
+          return;
+        }
+        const url = urls.current.wav[x.slot];
+        if (!url) throw new Error(`no WAV for ${x.slot}`);
+        for await (const chunk of fetchChunks(url, ac.signal)) {
+          count(chunk.length);
+          yield chunk;
+        }
+      };
+      try {
+        if (slot) {
+          const x = picked[0]!;
+          saveBlob(await toBlob(read(x), format === 'wav' ? 'audio/wav' : 'audio/mp4'), `${downloadName(manifest.title, x.displayName)}.${format}`);
+        } else {
+          const files = picked.map((x, i) => ({ name: `${downloadName(`${String(i + 1).padStart(2, '0')} ${x.displayName}`)}.${format}`, chunks: read(x) }));
+          saveBlob(await zipBlob(files), `${downloadName(manifest.title, t.stemsZip(format.toUpperCase()))}.zip`);
+        }
       } catch {
-        setDownloadFailed(true);
+        if (!ac.signal.aborted) setDownloadFailed(true);
+      } finally {
+        setDownloadPct(null);
       }
     },
     [manifest, refreshUrls],
   );
+  useEffect(() => () => downloadAbort.current?.abort(), []);
 
   // ---- load: mix, peaks, memory check, audio (LD-1..LD-4, API-3) ----
   useEffect(() => {
@@ -515,7 +547,7 @@ export default function SongPlayer({
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey || !shortcutAllowed(ev.key, ev.target as HTMLElement | null)) return;
-      if ((ev.target as HTMLElement | null)?.closest?.('dialog')) return; // sheets and dialogs have their own controls
+      if ((ev.target as HTMLElement | null)?.closest?.('dialog, [popover]')) return; // sheets, dialogs and the download menu have their own controls
       const once = (fn: () => void) => ev.repeat || fn();
       switch (ev.key) {
         case ' ':
@@ -600,7 +632,8 @@ export default function SongPlayer({
         setMeter={setMeter}
         variant={variant}
         onOpen={x ? () => setSheet(x.slot) : undefined}
-        onDownload={x ? () => void downloadTrack(x.slot) : undefined}
+        onDownload={x ? () => void downloadStems('m4a', x.slot) : undefined}
+        downloadBusy={downloadPct !== null}
         onChange={(patch) => onChannel(id, patch)}
       />
     );
@@ -634,6 +667,15 @@ export default function SongPlayer({
         </div>
       )}
       {saveFailed && <p role="status" className="rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px]">{t.mixNotSaved}</p>}
+      {downloadPct !== null && (
+        <div className="flex items-center gap-3 rounded-md bg-surface-2 px-3 py-1.5 text-[13px]">
+          <span className="whitespace-nowrap tabular-nums">{t.downloading(downloadPct)}</span>
+          <progress aria-label={t.downloadMenu} className="h-1.5 min-w-0 flex-1 appearance-none overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-surface-3 [&::-webkit-progress-value]:bg-accent [&::-moz-progress-bar]:bg-accent" max={100} value={downloadPct} />
+          <button type="button" className="btn" onClick={() => downloadAbort.current?.abort()}>
+            {t.cancel}
+          </button>
+        </div>
+      )}
       {downloadFailed && <p role="alert" className="rounded-md bg-danger/15 px-3 py-1.5 text-[13px]">{t.downloadFailed}</p>}
     </>
   );
@@ -704,7 +746,12 @@ export default function SongPlayer({
         onToggleCount={() => onCount({ enabled: !mixRef.current.count.enabled })}
         onToggleMixer={() => setMixerOpen((v) => !v)}
         onToggleComments={() => (desktop ? setCollapsed(!collapsed) : setCommentsOpen(true))}
-        onDownloadMix={() => setMixOpen(true)}
+        downloads={{
+          tracks: manifest.tracks.map((x) => ({ slot: x.slot, name: x.displayName, bytes: x.bytes, wavBytes: x.wavBytes })),
+          busy: downloadPct !== null,
+          onMix: () => setMixOpen(true),
+          onStems: (format, slot) => void downloadStems(format, slot),
+        }}
         lcdRef={lcdRef}
       />
       {loading && !failed && (

@@ -6,6 +6,8 @@ import type { EngineState } from '@stemroom/engine';
 import type { TempoTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
 import Icon from '../ui/Icon.tsx';
+import DownloadMenu from './DownloadMenu.tsx';
+import type { DownloadMenuProps } from './DownloadMenu.tsx';
 import MasterDisplay from './MasterDisplay.tsx';
 import type { DisplayRef } from './MasterDisplay.tsx';
 import type { Region } from './timeline.ts';
@@ -36,7 +38,7 @@ export type TransportProps = {
   onToggleCount: () => void;
   onToggleMixer: () => void;
   onToggleComments: () => void;
-  onDownloadMix: () => void;
+  downloads: DownloadMenuProps;
   // SongPlayer's requestAnimationFrame loop fills every [data-lcd] slot inside this element (EN-5, NFR-12)
   lcdRef: RefObject<HTMLDivElement | null>;
 };
@@ -135,10 +137,7 @@ export default function Transport({ lcdRef, ...p }: TransportProps) {
             <span className="inline md:hidden lg:inline">{en.comments.title}</span>
             {p.openComments > 0 && <span className="font-mono text-xs text-accent">{p.openComments}</span>}
           </button>
-          <button type="button" className="btn hidden px-2 md:inline-flex" aria-label={t.downloadMix} title={t.downloadMix} onClick={p.onDownloadMix}>
-            <Icon name="download" size={18} />
-            <span className="hidden xl:inline">{t.downloadMix}</span>
-          </button>
+          <DownloadMenu {...p.downloads} />
         </div>
       </div>
     </header>

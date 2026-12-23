@@ -57,7 +57,7 @@ In Cloudflare: **R2 → your bucket → Settings → CORS policy**, add the Verc
 ```json
 [
   {
-    "AllowedOrigins": ["http://localhost:3000", "https://stemroom-xyz.vercel.app"],
+    "AllowedOrigins": ["http://localhost:3000", "http://localhost:3100", "https://stemroom-xyz.vercel.app"],
     "AllowedMethods": ["GET", "HEAD"],
     "AllowedHeaders": ["*"],
     "MaxAgeSeconds": 86400
@@ -65,7 +65,7 @@ In Cloudflare: **R2 → your bucket → Settings → CORS policy**, add the Verc
 ]
 ```
 
-Preview deployments get other URLs; add one only if you test on a preview.
+Port 3100 is the e2e suite. Preview deployments get other URLs; add one only if you test on a preview.
 
 ## 5. First content
 

@@ -1,0 +1,99 @@
+'use client';
+
+import { useId, useRef, useState } from 'react';
+import type { TrackSlot } from '@stemroom/shared';
+import { en } from '@/i18n/en';
+import Icon from '../ui/Icon.tsx';
+import type { StemFormat } from './download.ts';
+import { formatBytes } from './format.ts';
+
+const t = en.player;
+const item = 'flex min-h-9 w-full items-center justify-between gap-3 rounded-[3px] px-2 text-left text-[13px] enabled:hover:bg-surface-2 disabled:opacity-40 pointer-coarse:min-h-11';
+
+export type DownloadMenuProps = {
+  tracks: { slot: TrackSlot; name: string; bytes: number; wavBytes: number | null }[];
+  busy: boolean; // one stem download at a time
+  onMix: () => void; // DL-2
+  onStems: (format: StemFormat, slot: TrackSlot | null) => void; // null = all, as a ZIP (DL-5)
+};
+
+// A native popover: Escape and a click outside close it.
+export default function DownloadMenu({ tracks, busy, onMix, onStems }: DownloadMenuProps) {
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [format, setFormat] = useState<StemFormat>('m4a');
+  const sizes = tracks.map((x) => (format === 'wav' ? x.wavBytes : x.bytes));
+  const total = sizes.reduce<number | null>((n, s) => (n === null || s === null ? null : n + s), 0);
+  const withWav = tracks.filter((x) => x.wavBytes !== null).length;
+  const run = (fn: () => void) => {
+    menu.current?.hidePopover();
+    fn();
+  };
+
+  return (
+    <>
+      <button ref={button} type="button" className="btn px-2" popoverTarget={id} aria-label={t.downloadMenu} title={t.downloadMenu}>
+        <Icon name="download" size={18} />
+        <span className="hidden xl:inline">{t.downloadMenu}</span>
+        <Icon name="chevronRight" size={12} className="rotate-90" />
+      </button>
+      <div
+        ref={menu}
+        id={id}
+        popover="auto"
+        role="group"
+        aria-label={t.downloadMenu}
+        className="panel fixed inset-auto m-0 w-[min(320px,calc(100vw-16px))] overflow-y-auto p-1.5 text-fg shadow-2xl"
+        onBeforeToggle={(e) => {
+          const r = button.current?.getBoundingClientRect();
+          if (e.newState !== 'open' || !r) return;
+          const top = r.bottom + 6;
+          Object.assign(e.currentTarget.style, {
+            top: `${top}px`,
+            right: `${Math.max(8, document.documentElement.clientWidth - r.right)}px`,
+            maxHeight: `calc(100dvh - ${top + 8}px)`,
+          });
+        }}
+      >
+        <button type="button" className={`${item} py-1.5`} onClick={() => run(onMix)}>
+          <div>
+            <div className="font-semibold">{t.myMix}</div>
+            <div className="text-xs text-fg-muted">{t.myMixHint}</div>
+          </div>
+          <span className="font-mono text-xs text-fg-muted">WAV</span>
+        </button>
+        <fieldset className="mt-1.5 border-t border-line pt-2">
+          <legend className="sr-only">{t.stemFormat}</legend>
+          <div className="flex items-center justify-between gap-2 px-2">
+            <div className="label">{t.stems}</div>
+            <div className="flex rounded-[3px] border border-line-strong p-0.5">
+              {(['m4a', 'wav'] as const).map((f) => (
+                <label key={f} className="flex h-6 cursor-pointer items-center rounded-[2px] px-2.5 font-mono text-xs text-fg-muted has-checked:bg-surface-3 has-checked:text-fg has-disabled:cursor-default has-disabled:opacity-40 has-focus-visible:outline-2 has-focus-visible:outline-accent pointer-coarse:h-10 pointer-coarse:px-4">
+                  <input type="radio" name={id} className="sr-only" checked={format === f} disabled={f === 'wav' && withWav === 0} onChange={() => setFormat(f)} />
+                  {f.toUpperCase()}
+                </label>
+              ))}
+            </div>
+          </div>
+          <p className="px-2 pt-1 pb-1.5 text-xs text-fg-muted">
+            {withWav === 0 ? t.noWav : format === 'm4a' ? t.m4aHint : withWav < tracks.length ? t.someWav : t.wavHint}
+          </p>
+        </fieldset>
+        <button type="button" className={`${item} font-semibold`} disabled={busy || total === null} onClick={() => run(() => onStems(format, null))}>
+          {t.allStems}
+          <span className="font-mono text-xs font-normal text-fg-muted">{total === null ? '–' : formatBytes(total)}</span>
+        </button>
+        {tracks.map((x, i) => {
+          const size = sizes[i] ?? null;
+          return (
+            <button key={x.slot} type="button" className={item} disabled={busy || size === null} onClick={() => run(() => onStems(format, x.slot))}>
+              <div className="min-w-0 truncate">{x.name}</div>
+              <span className="shrink-0 font-mono text-xs text-fg-muted">{size === null ? '–' : formatBytes(size)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}

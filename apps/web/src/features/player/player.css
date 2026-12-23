@@ -258,5 +258,5 @@ div.daw-level { height: clamp(6px,.52vw,11px); background: var(--line); }
   .daw-title { min-height: 68px; }
   .daw-tools { display: flex; justify-content: space-between; }
   .daw-actions { margin-left: 0; }
-  .daw-actions span:not(.font-mono) { display: none; }
+  .daw-actions > button > span:not(.font-mono) { display: none; }
 }

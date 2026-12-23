@@ -158,7 +158,8 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **DL-2 (MUST)**: "Download my mix" renders the current mix offline (`OfflineAudioContext`) and saves it as a WAV file, 16-bit, 44.1 kHz, stereo. The render uses volume, pan, mute, solo and master exactly as the user hears them.
 - **DL-3 (MUST)**: The mix dialog has two options: "Include click" (default: the current click state) and "Range": whole song or loop region only. The count-in is never in a downloaded mix.
 - **DL-4 (MUST)**: The mix file name is `<Song title> - <Member short name> mix.wav`. The dialog shows render progress and can be cancelled.
-- **DL-5 (SHOULD)**: "Download all tracks" makes a ZIP in the browser (with `fflate`) of all track files.
+- **DL-5 (SHOULD)**: "All stems" makes a ZIP in the browser (with `fflate`) of all track files, as M4A or WAV.
+- **DL-6 (MUST)**: The song page has one "Download" menu: my mix (DL-2), all stems (DL-5) and each stem, with a choice of M4A or WAV for the stems. The WAV is the source file, byte for byte. It is for downloads only: playback always uses the compressed file.
 
 ### Comments (CM)
 
@@ -202,7 +203,7 @@ The full set fits in less than 1 GB of storage. One typical song needs about 450
 | Worst case, 10 stereo tracks | 10 × 0.96 MB/min | ≈ 31 MB | ≈ 780 MB |
 | First load of one song | Download of all its tracks | 22 to 31 MB | Not applicable |
 
-The Cloudflare R2 free tier (10 GB) holds the full set many times. Keep the WAV source files on the admin's computer, not in R2.
+The Cloudflare R2 free tier (10 GB) holds the full set many times. The WAV source files are also in R2, for downloads (DL-6). They are much larger: about 10 MB/min for a stereo 44.1 kHz / 16-bit track and 17 MB/min at 48 kHz / 24-bit, so a full set can pass the free tier.
 
 ### Memory budget (calculated)
 
@@ -453,17 +454,18 @@ The admin exports stems and one tempo MIDI file from the DAW, puts them in a fol
 
 ```
 songs/<song-id>/tracks/<slot>-<sha256[0..16]>.m4a
+songs/<song-id>/wav/<slot>-<sha256[0..16]>.wav
 songs/<song-id>/peaks/<slot>-<sha256[0..16]>.peaks
 songs/<song-id>/tempo-<sha256[0..16]>.mid
 ```
 
-- **ST-3 (MUST)**: Upload headers: `Content-Type: audio/mp4` (tracks), `application/octet-stream` (peaks), `audio/midi` (MIDI), and `Cache-Control: public, max-age=31536000, immutable` on all.
+- **ST-3 (MUST)**: Upload headers: `Content-Type: audio/mp4` (tracks), `audio/wav` (source WAV), `application/octet-stream` (peaks), `audio/midi` (MIDI), and `Cache-Control: public, max-age=31536000, immutable` on all.
 - **ST-4 (MUST)**: The web app makes presigned `GET` URLs that expire after 6 hours. R2 presigned URLs work only on the S3 API domain `<ACCOUNT_ID>.r2.cloudflarestorage.com`, not on custom domains. The longest allowed expiry is 7 days.
 - **ST-5 (MUST)**: Bucket CORS rule (the browser calls `fetch()` on the presigned URLs):
 
 ```json
 [{
-  "AllowedOrigins": ["https://<app-domain>", "http://localhost:3000"],
+  "AllowedOrigins": ["https://<app-domain>", "http://localhost:3000", "http://localhost:3100"],
   "AllowedMethods": ["GET", "HEAD"],
   "AllowedHeaders": ["Range"],
   "ExposeHeaders": ["Content-Length", "Content-Type", "ETag"],

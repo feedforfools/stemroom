@@ -27,6 +27,7 @@ export type ChannelStripProps = {
   variant: 'header' | 'strip'; // header: arrange track header (compact on phones); strip: vertical mixer strip
   onOpen?: () => void; // compact rows: tap on the name opens the strip in a sheet
   onDownload?: () => void; // DL-1, audio tracks only
+  downloadBusy: boolean;
   onChange: (p: Partial<ChannelParams>) => void;
 };
 
@@ -48,7 +49,7 @@ function MuteSolo(p: ChannelStripProps) {
 // MIX-1, MIX-9, MIX-10
 export default function ChannelStrip(p: ChannelStripProps) {
   const download = p.onDownload && (
-    <button type="button" className="btn-ghost h-6 w-6 px-0 pointer-coarse:h-11 pointer-coarse:w-11" aria-label={t.downloadLabel(p.name)} title={t.downloadLabel(p.name)} onClick={p.onDownload}>
+    <button type="button" className="btn-ghost h-6 w-6 px-0 pointer-coarse:h-11 pointer-coarse:w-11" aria-label={t.downloadLabel(p.name)} title={t.downloadLabel(p.name)} disabled={p.downloadBusy} onClick={p.onDownload}>
       <Icon name="download" size={14} />
     </button>
   );
