@@ -5,6 +5,7 @@ import {
   createMember,
   dragRuler,
   engineState,
+  isPhone,
   enterBand,
   openSong,
   pickMember,
@@ -94,6 +95,21 @@ test('flow 3: play, pause, seek, stop move the position as expected', async ({ p
   await expect.poll(() => engineState(page)).toBe('paused');
   await expect.poll(() => position(page)).toBeLessThan(0.1);
   await expect.poll(() => clockSec(page)).toBeLessThan(0.2);
+});
+
+test('TR-4: Space plays and pauses, and does not press the button that was clicked last', async ({ page }) => {
+  test.skip(isPhone(page), 'Keyboard shortcuts are for desktop.');
+  await signInAs(page, await createMember('Space'));
+  await openSong(page);
+  await waitReady(page);
+  const mute = page.getByRole('button', { name: 'Mute Keys' });
+  await mute.click();
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Space');
+  await expect.poll(() => engineState(page), { timeout: 15_000 }).toBe('playing');
+  await page.keyboard.press('Space');
+  await expect.poll(() => engineState(page)).toBe('paused');
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('flow 4: mute, solo and fader changes come back after a reload (MIX-6)', async ({ page }) => {

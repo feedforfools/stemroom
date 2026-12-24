@@ -126,7 +126,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **TR-1 (MUST)**: Play, pause, and stop (stop = pause and go to the start, or to the loop start when the loop is on).
 - **TR-2 (MUST)**: A click on the timeline ruler or on a waveform moves the playhead to that time (seek). Seek works during playback and during pause.
 - **TR-3 (MUST)**: The position shows as `mm:ss.s` and as `bar.beat`. The tempo (BPM) and time signature at the playhead show next to it.
-- **TR-4 (MUST)**: Keyboard shortcuts on desktop: `Space` play/pause, `Enter` stop, `L` loop on/off, `C` click on/off, `←`/`→` previous/next bar, `Home` start. Shortcuts are off while a text field has focus.
+- **TR-4 (MUST)**: Keyboard shortcuts on desktop: `Space` play/pause, `Enter` stop, `L` loop on/off, `C` click on/off, `←`/`→` previous/next bar, `Home` start. Shortcuts are off while a text field has focus. `Space` is play/pause also when a button or another control has focus (`Enter` presses that button); only an open dialog or menu keeps its own keys.
 - **TR-5 (MUST)**: If the song has sections (ST-9, for example "Verse 1"), they show on the ruler. A click on a marker moves the playhead to it.
 - **TR-6 (MUST)**: All tracks start at the same audio-clock time with the same offset. Drift between tracks is 0 samples.
 

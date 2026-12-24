@@ -132,13 +132,17 @@ describe('shortcutAllowed (TR-4)', () => {
     for (const k of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) expect(shortcutAllowed(k, range)).toBe(false);
     for (const k of [' ', 'Enter', 'c']) expect(shortcutAllowed(k, range)).toBe(true);
   });
-  it('TR-4: checkboxes and radios keep Space; radios keep the arrows', () => {
-    expect(shortcutAllowed(' ', { tagName: 'INPUT', type: 'checkbox' })).toBe(false);
+  it('TR-4: radios keep the arrows', () => {
     expect(shortcutAllowed('c', { tagName: 'INPUT', type: 'checkbox' })).toBe(true);
     expect(shortcutAllowed('ArrowLeft', { tagName: 'INPUT', type: 'radio' })).toBe(false);
   });
-  it('TR-4: a focused button keeps Space and Enter for itself', () => {
-    expect(shortcutAllowed(' ', { tagName: 'BUTTON' })).toBe(false);
+  it('TR-4: Space is play/pause on every control that does not take text', () => {
+    for (const tagName of ['BUTTON', 'A', 'SELECT']) expect(shortcutAllowed(' ', { tagName })).toBe(true);
+    for (const type of ['checkbox', 'radio', 'range']) expect(shortcutAllowed(' ', { tagName: 'INPUT', type })).toBe(true);
+    expect(shortcutAllowed(' ', { tagName: 'TEXTAREA' })).toBe(false);
+  });
+  it('TR-4: a focused button keeps Enter for itself', () => {
+    expect(shortcutAllowed('Enter', { tagName: 'BUTTON' })).toBe(false);
     expect(shortcutAllowed('c', { tagName: 'BUTTON' })).toBe(true);
   });
 });

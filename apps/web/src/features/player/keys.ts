@@ -7,14 +7,16 @@ const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 
 export function shortcutAllowed(key: string, target: KeyTarget): boolean {
   if (!target) return true;
   const tag = target.tagName?.toUpperCase();
-  if (target.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  const type = (target.type ?? 'text').toLowerCase();
+  if (target.isContentEditable || tag === 'TEXTAREA' || (tag === 'INPUT' && TEXT_INPUTS.has(type))) return false;
+  // Space is always play/pause, as in a DAW: it never presses the control that was clicked last. Enter does.
+  if (key === ' ') return true;
+  if (tag === 'SELECT') return false;
   if (tag === 'INPUT') {
-    const type = (target.type ?? 'text').toLowerCase();
-    if (TEXT_INPUTS.has(type)) return false;
     if (type === 'range') return !SLIDER_KEYS.has(key);
-    if (type === 'checkbox' || type === 'radio') return key !== ' ' && !(type === 'radio' && SLIDER_KEYS.has(key));
+    if (type === 'checkbox' || type === 'radio') return !(type === 'radio' && SLIDER_KEYS.has(key));
   }
-  // A focused button or link activates itself with Space/Enter.
-  if ((tag === 'BUTTON' || tag === 'A') && (key === ' ' || key === 'Enter')) return false;
+  // A focused button or link activates itself with Enter.
+  if ((tag === 'BUTTON' || tag === 'A') && key === 'Enter') return false;
   return true;
 }
