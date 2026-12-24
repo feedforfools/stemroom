@@ -69,11 +69,13 @@ export function assignSlots(stems: string[]): { name: string; displayName: strin
 
 // ST-9: what a cue means follows from its note number.
 const isCount = (note: number) => note >= 29 && note <= 36;
+const INTRO = 47;
 const isPart = (note: number) => note >= 47 && note <= 59;
 
 /**
  * ST-9: a part cue comes before its part, so the part starts on the first bar line after the cue and the count that
  * follows it. A count follows when each note is in the same bar as the one before it, or in the next bar.
+ * What comes before the first part is the intro, unless the first part cue is INTRO itself.
  */
 // ponytail: a cue two bars ahead with no count gives a part that starts one bar early; needs a per-song setting if the band cues that way.
 export function sectionsFromCues(notes: { tick: number; note: number }[], map: TempoMap, nameOf: (note: number) => string): TempoMap['markers'] {
@@ -81,7 +83,8 @@ export function sectionsFromCues(notes: { tick: number; note: number }[], map: T
   // A note up to a 16th before a bar line was meant for that bar line.
   const barOf = (tick: number) => timeline.barBeatAt(timeline.secondsAt(tick + map.ppq / 4)).bar;
   const cues = notes.filter((n) => isPart(n.note) || isCount(n.note));
-  const starts = new Map<number, string>(); // two cues for one bar line: the last one counts
+  const first = cues.find((n) => isPart(n.note));
+  const starts = new Map<number, string>(first && first.note !== INTRO ? [[0, 'INTRO']] : []); // two cues for one bar line: the last one counts
   cues.forEach((cue, i) => {
     if (!isPart(cue.note)) return;
     let bar = barOf(cue.tick);

@@ -103,7 +103,7 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     expect(readFileSync(path.join(kept, 'CUES.peaks')).byteLength).toBe(6000); // 100 pairs per second
     rmSync(kept, { recursive: true, force: true });
     expect(manifest.missing).toEqual(['cue sample 40']);
-    expect(manifest.tempoMap.markers).toEqual([{ tick: 20 * 96, name: 'VERSE' }]);
+    expect(manifest.tempoMap.markers).toEqual([{ tick: 0, name: 'INTRO' }, { tick: 20 * 96, name: 'VERSE' }]);
     expect(manifest.tracks.map((t) => [t.slot, t.displayName])).toEqual([['BASS', 'Bass'], ['CUES', 'Cues']]);
     const loud = (sec: number) => audio.subarray(Math.round(sec * 44100), Math.round((sec + 0.1) * 44100)).some((v) => Math.abs(v) > 0.05);
     expect([9.45, 9.6, 9.9, 10.45, 10.6, 11].map(loud)).toEqual([false, true, false, false, true, false]);

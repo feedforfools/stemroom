@@ -50,23 +50,30 @@ describe('sectionsFromCues', () => {
     sectionsFromCues(notes.map(([tick, note]) => ({ tick, note })), map, (n) => names[n]!).map((m) => [m.name, m.tick]);
   const count = (tick: number): [number, number][] => [29, 31, 33, 35].map((n, i) => [tick + i * 480, n]);
 
+  const intro = ['INTRO', 0];
+
+  it('ST-9: the song starts with INTRO, unless INTRO is the first part cue or there are no part cues', () => {
+    expect(at([1920, 48], [3840, 52])).toEqual([intro, ['VERSE', 3840], ['CHORUS', 5760]]);
+    expect(at([0, 47], [3840, 48])).toEqual([['INTRO', 1920], ['VERSE', 5760]]);
+    expect(at(...count(0), [1920, 60])).toEqual([]);
+  });
   it('ST-9: starts on the next bar line, after the count when there is one', () => {
-    expect(at([0, 48])).toEqual([['VERSE', 1920]]);
-    expect(at([0, 48], ...count(1920))).toEqual([['VERSE', 3840]]);
-    expect(at([0, 48], [480, 31], [960, 33], [1440, 35])).toEqual([['VERSE', 1920]]); // "VERSE two three four"
-    expect(at([5760, 52], [9120, 56])).toEqual([['CHORUS', 7680], ['END', 11040]]);
-    expect(at([7680, 52])).toEqual([['CHORUS', 9120]]); // the bar of 3/4
+    expect(at([0, 48])).toEqual([intro, ['VERSE', 1920]]);
+    expect(at([0, 48], ...count(1920))).toEqual([intro, ['VERSE', 3840]]);
+    expect(at([0, 48], [480, 31], [960, 33], [1440, 35])).toEqual([intro, ['VERSE', 1920]]); // "VERSE two three four"
+    expect(at([5760, 52], [9120, 56])).toEqual([intro, ['CHORUS', 7680], ['END', 11040]]);
+    expect(at([7680, 52])).toEqual([intro, ['CHORUS', 9120]]); // the bar of 3/4
   });
   it('ST-9: a late count, a count before the cue and instrument cues do not move or start a part', () => {
-    expect(at([0, 48], ...count(5760))).toEqual([['VERSE', 1920]]);
+    expect(at([0, 48], ...count(5760))).toEqual([intro, ['VERSE', 1920]]);
     expect(at(...count(0), [1920, 60], [3840, 47], [5760, 61])).toEqual([['INTRO', 5760]]);
   });
   it('ST-9: a note played a little early belongs to the bar line it was meant for', () => {
-    expect(at([1900, 48])).toEqual([['VERSE', 3840]]);
-    expect(at([0, 48], [1900, 29], [2400, 31])).toEqual([['VERSE', 3840]]);
+    expect(at([1900, 48])).toEqual([intro, ['VERSE', 3840]]);
+    expect(at([0, 48], [1900, 29], [2400, 31])).toEqual([intro, ['VERSE', 3840]]);
   });
   it('ST-9: the last of two cues for the same bar line counts', () => {
-    expect(at([0, 48], [960, 52])).toEqual([['CHORUS', 1920]]);
+    expect(at([0, 48], [960, 52])).toEqual([intro, ['CHORUS', 1920]]);
   });
 });
 

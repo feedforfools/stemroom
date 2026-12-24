@@ -101,6 +101,7 @@ The cues make the sections in the player. A cue comes before its part, so the pa
 | CHORUS | ONE TWO THREE FOUR | Bar 9 |
 | CHORUS | | Bar 8 |
 
+- If the first part cue is not INTRO, the song starts with a section INTRO from bar 1.
 - A section ends where the next one starts. END ends the last part; what comes after it is a section with the name END.
 - Notes 47 to 59 name a section. Counts and instrument cues (BASS, DRUMS) never do.
 - A note up to a 16th before a bar line counts as on it.
