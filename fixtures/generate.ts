@@ -153,7 +153,7 @@ writeFileSync(
 // --- a setlist folder for the ingest CLI: ready, not finished, and broken (switched on with a stem missing) ---
 const setlist = join(outDir, '..', 'setlist');
 rmSync(setlist, { recursive: true, force: true });
-const NAMES: Record<string, string> = { LV: 'Lead vocal', KEYS: 'Keys', BASS: 'Bass', DRUMS: 'Drums' };
+const NAMES: Record<string, string> = { LV: 'lv', KEYS: 'keys', BASS: 'bass', DRUMS: 'drums' };
 const song = (folder: string, yaml: string, slots: string[], tempo = true) => {
   const dir = join(setlist, folder);
   mkdirSync(join(dir, 'wav'), { recursive: true });
@@ -162,9 +162,9 @@ const song = (folder: string, yaml: string, slots: string[], tempo = true) => {
   for (const s of slots) copyFileSync(join(outDir, `${s}.wav`), join(dir, 'wav', `${NAMES[s]}.wav`));
   if (tempo) copyFileSync(join(outDir, 'tempo.mid'), join(dir, 'midi', 'tempo.mid'));
 };
-song('Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [Lead vocal, Keys, Bass, Drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
-song('Half Done', 'artist: Stemroom\nstems: [Lead vocal, Bass, Percussion]\n', ['BASS'], false);
-song('Broken Song', 'online: true\nartist: Stemroom\nstems: [Bass, Drums]\n', ['BASS']);
+song('Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [lv, keys, bass, drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
+song('Half Done', 'artist: Stemroom\nstems: [lv, bass, Percussion]\n', ['BASS'], false);
+song('Broken Song', 'online: true\nartist: Stemroom\nstems: [bass, drums]\n', ['BASS']);
 writeFileSync(join(setlist, 'setlist.txt'), 'Fixture Song\nHalf Done\nBroken Song\n'); // not in name order
 
 // --- expected.json ---

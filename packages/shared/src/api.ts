@@ -127,7 +127,7 @@ export const ImportManifest = z.object({
   setlistPosition: z.number().int().optional(),
   durationSec: z.number(),
   tempoMap: TempoMap,
-  tempoMidiKey: z.string().optional(), // absent = tempo.mid is missing
+  tempoMidiKey: z.string().optional(), // absent = no MIDI file yet
   online: z.boolean(),
   missing: z.array(z.string()),
   tracks: z.array(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignSlots, computePeaks, mixCues, parsePeakLevelDb, parseSetlist, songSlug, SongYaml } from './lib.ts';
+import { assignSlots, computePeaks, mixCues, parsePeakLevelDb, parseSetlist, sectionsFromCues, songSlug, SongYaml } from './lib.ts';
 
 describe('SongYaml', () => {
   it('needs only a stems list, and is offline by default', () => {
@@ -30,7 +30,43 @@ describe('parseSetlist', () => {
 describe('assignSlots', () => {
   it('maps standard names, and other names to the spare slots', () => {
     expect(assignSlots(['lead vocal', 'Percussion', 'Bass', 'Strings']).map((s) => s.slot)).toEqual(['LV', 'SPARE1', 'BASS', 'SPARE2']);
+    const files = ['drums', 'bass', 'guitar', 'keys', 'lv', 'bv1', 'bv2', 'bt'];
+    expect(assignSlots(files).map((s) => s.slot)).toEqual(['DRUMS', 'BASS', 'GTR', 'KEYS', 'LV', 'BV1', 'BV2', 'BACKING']);
+    expect(assignSlots(['Drums', 'Bass', 'Guitar', 'Keys', 'Lead vocal', 'BV 1', 'BV 2', 'Backing track'])).toEqual(assignSlots(files));
+    expect(assignSlots(['lv', 'Percussion'])).toEqual([{ name: 'lv', displayName: 'Lead vocal', slot: 'LV' }, { name: 'Percussion', displayName: 'Percussion', slot: 'SPARE1' }]);
+    expect(() => assignSlots(['lv', 'Lead vocal'])).toThrow(/listed twice/);
     expect(() => assignSlots(['a', 'b', 'c'])).toThrow(/"c" is one custom name too many/);
+  });
+});
+
+describe('sectionsFromCues', () => {
+  // 4/4, one bar of 3/4 (bar 5), 4/4 again. 480 ticks per beat; bar 5 = 7680, bar 6 = 9120.
+  const map = {
+    v: 1 as const, ppq: 480, tempos: [{ tick: 0, bpm: 97 }, { tick: 5000, bpm: 133.3 }], markers: [], endTick: 0,
+    timeSignatures: [{ tick: 0, num: 4, den: 4 }, { tick: 7680, num: 3, den: 4 }, { tick: 9120, num: 4, den: 4 }],
+  };
+  const names: Record<number, string> = { 47: 'INTRO', 48: 'VERSE', 52: 'CHORUS', 56: 'END' };
+  const at = (...notes: [tick: number, note: number][]) =>
+    sectionsFromCues(notes.map(([tick, note]) => ({ tick, note })), map, (n) => names[n]!).map((m) => [m.name, m.tick]);
+  const count = (tick: number): [number, number][] => [29, 31, 33, 35].map((n, i) => [tick + i * 480, n]);
+
+  it('ST-9: starts on the next bar line, after the count when there is one', () => {
+    expect(at([0, 48])).toEqual([['VERSE', 1920]]);
+    expect(at([0, 48], ...count(1920))).toEqual([['VERSE', 3840]]);
+    expect(at([0, 48], [480, 31], [960, 33], [1440, 35])).toEqual([['VERSE', 1920]]); // "VERSE two three four"
+    expect(at([5760, 52], [9120, 56])).toEqual([['CHORUS', 7680], ['END', 11040]]);
+    expect(at([7680, 52])).toEqual([['CHORUS', 9120]]); // the bar of 3/4
+  });
+  it('ST-9: a late count, a count before the cue and instrument cues do not move or start a part', () => {
+    expect(at([0, 48], ...count(5760))).toEqual([['VERSE', 1920]]);
+    expect(at(...count(0), [1920, 60], [3840, 47], [5760, 61])).toEqual([['INTRO', 5760]]);
+  });
+  it('ST-9: a note played a little early belongs to the bar line it was meant for', () => {
+    expect(at([1900, 48])).toEqual([['VERSE', 3840]]);
+    expect(at([0, 48], [1900, 29], [2400, 31])).toEqual([['VERSE', 3840]]);
+  });
+  it('ST-9: the last of two cues for the same bar line counts', () => {
+    expect(at([0, 48], [960, 52])).toEqual([['CHORUS', 1920]]);
   });
 });
 

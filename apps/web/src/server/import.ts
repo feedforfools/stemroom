@@ -46,7 +46,7 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
 
     for (const t of manifest.tracks) {
       const file = {
-        display_name: t.displayName, // the file name is the track name (ST-7)
+        display_name: t.displayName, // the ingest CLI names the tracks (ST-7)
         object_key: t.objectKey,
         peaks_key: t.peaksKey,
         content_hash: t.contentHash,

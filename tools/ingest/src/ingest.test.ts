@@ -49,13 +49,16 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
   it('ST-2, ST-7: a complete song', async () => {
     const { manifest } = await runIngest(song('Fixture Song'), { dryRun: true });
     expect(manifest).toMatchObject({ slug: 'fixture-song', title: 'Fixture Song', setlistPosition: 1, online: true, missing: [], tempoMidiKey: 'fixture-song/midi/tempo.mid' });
-    // Bass.wav and Drums.wav are dual-mono, so they become mono
+    // bass.wav and drums.wav are dual-mono, so they become mono
     expect(Object.fromEntries(manifest.tracks.map((t) => [t.slot, t.channels]))).toEqual({ LV: 1, BASS: 1, KEYS: 2, DRUMS: 1 });
     expect(Math.abs(manifest.durationSec - 30)).toBeLessThan(0.01);
     expect(manifest.tempoMap).toEqual(midiToTempoMap(readFileSync(path.join(song('Fixture Song'), 'midi/tempo.mid')), manifest.durationSec));
+    expect(manifest.tracks.map((t) => t.displayName)).toEqual(['Lead vocal', 'Keys', 'Bass', 'Drums']);
+    const files: Record<string, string> = { LV: 'lv', KEYS: 'keys', BASS: 'bass', DRUMS: 'drums' };
     for (const t of manifest.tracks) {
-      expect([t.objectKey, t.wavKey, t.peaksKey]).toEqual([`fixture-song/aac/${t.displayName}.m4a`, `fixture-song/wav/${t.displayName}.wav`, `fixture-song/peaks/${t.displayName}.peaks`]);
-      expect(t.wavBytes).toBe(readFileSync(path.join(song('Fixture Song'), 'wav', `${t.displayName}.wav`)).byteLength);
+      const file = files[t.slot];
+      expect([t.objectKey, t.wavKey, t.peaksKey]).toEqual([`fixture-song/aac/${file}.m4a`, `fixture-song/wav/${file}.wav`, `fixture-song/peaks/${file}.peaks`]);
+      expect(t.wavBytes).toBe(readFileSync(path.join(song('Fixture Song'), 'wav', `${file}.wav`)).byteLength);
     }
   });
 
@@ -75,19 +78,24 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     await expect(runIngest(dir, { dryRun: true })).rejects.toThrow('Bas.wav');
   });
 
-  it('ST-8: renders cues.mid with the samples, through the tempo change, and names notes without a sample', async () => {
+  it('ST-8, ST-9: one MIDI file gives the tempo, the Cues stem and the sections, and names notes without a sample', async () => {
     const dir = path.join(tmp, 'Cued');
     cpSync(song('Broken Song'), dir, { recursive: true });
     writeFileSync(path.join(dir, 'song.yaml'), 'stems: [Bass]\n');
     mkdirSync(path.join(tmp, '_cues'));
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=1000:duration=0.2', path.join(tmp, '_cues', '36 Verse.wav')]);
-    // PPQ 96, not the 480 of tempo.mid. Quarter 16 = bar 5 = 9.6 s; quarter 18 = 10.6 s at 120 BPM.
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=1000:duration=0.2', path.join(tmp, '_cues', '48 VERSE.wav')]);
+    // 100 BPM, then 120 from bar 5. Quarter 16 = bar 5 = 9.6 s; quarter 18 = 10.6 s.
     const note = (deltaTime: number, noteNumber: number) => [
       { deltaTime, type: 'noteOn', channel: 0, noteNumber, velocity: 20 },
       { deltaTime: 10, type: 'noteOff', channel: 0, noteNumber, velocity: 0 },
     ];
-    const track = [...note(16 * 96, 36), ...note(2 * 96 - 10, 36), ...note(96, 40), { deltaTime: 0, meta: true, type: 'endOfTrack' }];
-    writeFileSync(path.join(dir, 'midi', 'cues.mid'), Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 96 }, tracks: [track] } as never)));
+    const tempo = (deltaTime: number, bpm: number) => ({ deltaTime, meta: true, type: 'setTempo', microsecondsPerBeat: 60e6 / bpm });
+    const cueNotes = (first: number) => [...note(first, 48), ...note(2 * 96 - 10, 48), ...note(96, 40), { deltaTime: 0, meta: true, type: 'endOfTrack' }];
+    const write = (name: string, track: unknown[]) =>
+      writeFileSync(path.join(dir, 'midi', name), Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 96 }, tracks: [track] } as never)));
+    write('Any name.mid', [tempo(0, 100), tempo(16 * 96, 120), ...cueNotes(0)]);
+    await expect(runIngest(dir, { dryRun: true })).rejects.toThrow('midi/ takes one file');
+    rmSync(path.join(dir, 'midi', 'tempo.mid'));
 
     const { manifest, summary } = await runIngest(dir, { dryRun: true, keepTemp: true });
     const kept = /temp dir kept: (.+)$/m.exec(summary)![1]!;
@@ -95,8 +103,12 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     expect(readFileSync(path.join(kept, 'CUES.peaks')).byteLength).toBe(6000); // 100 pairs per second
     rmSync(kept, { recursive: true, force: true });
     expect(manifest.missing).toEqual(['cue sample 40']);
+    expect(manifest.tempoMap.markers).toEqual([{ tick: 20 * 96, name: 'VERSE' }]);
     expect(manifest.tracks.map((t) => [t.slot, t.displayName])).toEqual([['BASS', 'Bass'], ['CUES', 'Cues']]);
     const loud = (sec: number) => audio.subarray(Math.round(sec * 44100), Math.round((sec + 0.1) * 44100)).some((v) => Math.abs(v) > 0.05);
     expect([9.45, 9.6, 9.9, 10.45, 10.6, 11].map(loud)).toEqual([false, true, false, false, true, false]);
+
+    write('Any name.mid', cueNotes(0)); // exported without the tempo track: say so, do not guess
+    expect((await runIngest(dir, { dryRun: true })).manifest).toMatchObject({ missing: ['Cues', 'tempo in tempo.mid'] });
   });
 });

@@ -36,7 +36,7 @@ A song has at most 11 audio tracks in fixed slots, plus 2 generated tracks:
 | `BASS` | Bass | Bass part | Mono |
 | `BACKING` | Backing track | Mix of all parts that nobody plays live | Stereo |
 | `SPARE1`, `SPARE2` | Any name | Extra parts, usually empty | Any |
-| `CUES` | Cues | Spoken cues, made from `cues.mid` (ST-8) or a WAV | Mono |
+| `CUES` | Cues | Spoken cues, made from the MIDI file (ST-8) or a WAV | Mono |
 | `CLICK` (generated) | Click | Metronome from the tempo map | Mono |
 | `COUNT` (generated) | Count-in | Count before playback starts | Mono |
 
@@ -127,7 +127,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **TR-2 (MUST)**: A click on the timeline ruler or on a waveform moves the playhead to that time (seek). Seek works during playback and during pause.
 - **TR-3 (MUST)**: The position shows as `mm:ss.s` and as `bar.beat`. The tempo (BPM) and time signature at the playhead show next to it.
 - **TR-4 (MUST)**: Keyboard shortcuts on desktop: `Space` play/pause, `Enter` stop, `L` loop on/off, `C` click on/off, `←`/`→` previous/next bar, `Home` start. Shortcuts are off while a text field has focus.
-- **TR-5 (MUST)**: If the tempo MIDI has markers (for example "Verse 1"), they show on the ruler. A click on a marker moves the playhead to it.
+- **TR-5 (MUST)**: If the song has sections (ST-9, for example "Verse 1"), they show on the ruler. A click on a marker moves the playhead to it.
 - **TR-6 (MUST)**: All tracks start at the same audio-clock time with the same offset. Drift between tracks is 0 samples.
 
 ### Click (CLK)
@@ -462,10 +462,9 @@ setlist.txt
 _cues/48 VERSE.m4a
 dream-big/song.yaml
 dream-big/midi/tempo.mid
-dream-big/midi/cues.mid
-dream-big/aac/Lead vocal.m4a
-dream-big/wav/Lead vocal.wav
-dream-big/peaks/Lead vocal.peaks
+dream-big/aac/lv.m4a
+dream-big/wav/lv.wav
+dream-big/peaks/lv.peaks
 ```
 
 - **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/wav`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`, `text/plain` (`setlist.txt`).
@@ -492,13 +491,14 @@ My Setlist/
   _cues/                     48 VERSE.m4a, 52 CHORUS.m4a, …
   Dream Big/
     song.yaml
-    midi/                    tempo.mid, cues.mid (optional)
-    wav/                     Lead vocal.wav, Keys.wav, Bass.wav, …
+    midi/                    tempo.mid: one MIDI file with tempo and cues
+    wav/                     lv.wav, keys.wav, bass.wav, …
     aac/                     made by the CLI
 ```
 
-- **ST-7 (MUST)**: `setlist.txt` gives the order: one song folder name per line. A folder that is not in it goes last, with a warning; a line without a folder stops the import. The folder name gives the title and the slug. `song.yaml` lists the stems that the song needs, and `online: true` switches it on. A WAV has the name of its stem, which is also the track name in the player. Standard names have fixed slots; two other names are possible (`SPARE1`, `SPARE2`). A WAV that is not in the list stops the import of that song. A stem that is not there yet is reported as missing (SL-4).
-- **ST-8 (SHOULD)**: `cues.mid` holds one note per cue. The CLI plays the sample whose file name starts with that MIDI note number and writes one mono "Cues" stem, on the tempo map of `tempo.mid`. A `wav/Cues.wav` is used in its place when it is there.
+- **ST-7 (MUST)**: `setlist.txt` gives the order: one song folder name per line. A folder that is not in it goes last, with a warning; a line without a folder stops the import. The folder name gives the title and the slug. `song.yaml` lists the stems that the song needs, and `online: true` switches it on. A WAV has the name of its stem. Standard names (`drums`, `bass`, `guitar`, `keys`, `lv`, `bv1`, `bv2`, `bt`) have fixed slots, and the player shows their long name (section 1); two other names are possible (`SPARE1`, `SPARE2`). A WAV that is not in the list stops the import of that song. A stem that is not there yet is reported as missing (SL-4).
+- **ST-8 (SHOULD)**: The one MIDI file of a song holds the tempo, the time signatures and one note per cue. A file without a tempo event is reported as missing (SL-4). The CLI plays the sample whose file name starts with that MIDI note number and writes one mono "Cues" stem, on the tempo map of the same file. A `wav/Cues.wav` is used in its place when it is there.
+- **ST-9 (MUST)**: Part cues (notes 47–59) make the markers of the tempo map, named after the sample file. A part starts on the first bar line after its cue and the count (notes 29–36) that follows it. If there are no part cues, the marker events of the file are used.
 
 Export rule for the admin: export all stems and MIDI from the same DAW start point. Then song time 0 = MIDI tick 0 and `tempo_offset_sec` stays 0.
 
@@ -508,7 +508,7 @@ For each song folder (one bad song does not stop the others):
 
 1. Validate `song.yaml` and the file names. Check that `ffmpeg` and `ffprobe` are on the `PATH`.
 2. Probe each WAV. The longest one gives the song length; print a warning for a stem that is more than 50 ms shorter.
-3. Parse `tempo.mid` into a `TempoMap` (below) and render the cues.
+3. Parse the MIDI file into a `TempoMap` (below), get the sections from the cues and render the cues.
 4. Transcode each WAV: detect stereo files with two equal channels (−90 dB) and make them mono, pad with silence to the song length, 44.1 kHz, AAC-LC at 256 kbps stereo or 128 kbps mono. Skip a file in `aac/` that was made from the same WAV.
 5. Compute peaks from the encoded file: 100 min/max pairs per second, `Int8Array`.
 6. Upload the files whose SHA-256 is not the one in R2.

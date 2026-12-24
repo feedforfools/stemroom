@@ -17,11 +17,10 @@ My Setlist/
   Dream Big/
     song.yaml
     midi/
-      tempo.mid
-      cues.mid
+      tempo.mid       tempo and cues
     wav/
-      Lead vocal.wav
-      Bass.wav
+      lv.wav
+      bass.wav
     aac/              made for you, do not edit
   Next Song/
     song.yaml
@@ -51,7 +50,7 @@ The folder name is the title. A new folder name makes a new song, without the ol
 
 ```yaml
 online: false                # true = the band can open it
-stems: [Lead vocal, BV 1, Keys, Guitar, Drums, Bass, Backing track]
+stems: [lv, bv1, keys, guitar, drums, bass, bt]
 artist: Someone              # the rest is optional
 key: F#m
 transposeSemitones: -2
@@ -68,14 +67,44 @@ Only online songs open.
 
 ## Stems
 
-One WAV per stem, with the name from the list. That is also the track name in the player. Standard names: Lead vocal, BV 1, BV 2, Keys, Guitar, Drums, Bass, Backing track, Cues. You can add two names of your own per song (for example Percussion). All WAVs start at the same point as the MIDI.
+One WAV per stem, with these names:
+
+| File | In the player |
+| --- | --- |
+| `drums.wav` | Drums |
+| `bass.wav` | Bass |
+| `guitar.wav` | Guitar |
+| `keys.wav` | Keys |
+| `lv.wav` | Lead vocal |
+| `bv1.wav`, `bv2.wav` | BV 1, BV 2 |
+| `bt.wav` | Backing track |
+
+The `stems` list takes the names of either column; the files always have the short names. You can add two names of your own per song (for example Percussion). All WAVs start at the same point as the MIDI.
 
 You do not make compressed files: the command makes AAC (256 kbps stereo, 128 kbps mono) from the WAVs.
 
 ## MIDI
 
-- `tempo.mid` (needed): tempo changes, time signatures, and **markers** for the parts (Intro, Verse, Chorus). They become the sections in the player.
-- `cues.mid` (optional): one note per cue, on any track.
+One file per song, `tempo.mid`: the cue track, exported from the DAW together with the tempo and the time signatures. It must start at the same point as the WAVs. Put only cue notes in it.
+
+In Logic: select the cue region, then **File > Export > Selection as MIDI File**.
+
+The summary after the import shows the number of tempo events and the bar where each section starts, so you can check them. A file without a tempo is reported as missing "tempo in tempo.mid".
+
+### Sections
+
+The cues make the sections in the player. A cue comes before its part, so the part starts on the **first bar line after the cue**, or after the count that follows it:
+
+| Bar 7 | Bar 8 | The chorus starts at |
+| --- | --- | --- |
+| | CHORUS | Bar 9 |
+| CHORUS | ONE TWO THREE FOUR | Bar 9 |
+| CHORUS | | Bar 8 |
+
+- A section ends where the next one starts. END ends the last part; what comes after it is a section with the name END.
+- Notes 47 to 59 name a section. Counts and instrument cues (BASS, DRUMS) never do.
+- A note up to a 16th before a bar line counts as on it.
+- If the file has no part cues, its markers become the sections.
 
 ## Cue samples
 
@@ -87,10 +116,10 @@ The mapping is the file name: `48 VERSE.m4a` plays on MIDI note 48. The numbers 
 | 47–56 (B1–G#2) | INTRO, VERSE, VERSE 2, PRE CHORUS, BREAK, CHORUS, BRIDGE, SOLO, OUTRO, END |
 | 60–65 (C3–F3) | BASS, DRUMS, GUITAR, KEYS, BAND, FULL BAND |
 
-To add a cue, put a file with a free number in `_cues/` (WAV, AIFF, MP3 or M4A). The samples are shared by all songs. The command mixes them into one "Cues" track, with its own volume and mute. Velocity and note length do not matter. A note with no sample shows as "cue sample 40" in the missing list.
+To add a cue, put a file with a free number in `_cues/` (WAV, AIFF, MP3 or M4A): 57 to 59 for a part, 66 or higher for anything else. The text after the number is the section name. The samples are shared by all songs. The command mixes them into one "Cues" track, with its own volume and mute. Velocity and note length do not matter. A note with no sample shows as "cue sample 40" in the missing list.
 
 After you change a sample, run the command again.
 
 ## Click
 
-You do not supply a click. The player makes it from `tempo.mid`: a higher, louder sound on beat 1 of each bar and a lower one on the other beats (each eighth in 6/8). It follows every tempo and time signature change.
+You do not supply a click. The player makes it from the MIDI file: a higher, louder sound on beat 1 of each bar and a lower one on the other beats (each eighth in 6/8). It follows every tempo and time signature change.

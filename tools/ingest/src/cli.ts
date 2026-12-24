@@ -4,10 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap } from '@stemroom/shared';
-import { createTimeline, midiNotes, midiToTempoMap } from '@stemroom/tempo';
+import { createTimeline, midiInfo, midiToTempoMap } from '@stemroom/tempo';
 import { parse as parseYaml } from 'yaml';
 import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, probe, transcode, writeMonoWav } from './ffmpeg.ts';
-import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseSetlist, SETLIST_FILE, sha256, songSlug, SongYaml } from './lib.ts';
+import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseSetlist, sectionsFromCues, SETLIST_FILE, sha256, songSlug, SongYaml } from './lib.ts';
 import { makeClient, put, remoteHash } from './r2.ts';
 
 export type Options = { dryRun?: boolean; keepTemp?: boolean };
@@ -50,25 +50,32 @@ async function filesIn(dir: string, ext: RegExp): Promise<Map<string, string>> {
   return new Map(names.map((f) => [nameKey(f.replace(ext, '')), path.join(dir, f)]));
 }
 
-/** ST-8: cues.mid plus the samples in _cues ("36 Verse.wav" = MIDI note 36). Returns the notes that have no sample. */
+type CueSample = { name: string; file: string };
+
+/** ST-8: the samples in _cues by MIDI note: "48 VERSE.wav" is the cue VERSE on note 48. */
+async function cueSamples(dir: string): Promise<Map<number, CueSample>> {
+  const files = [...(await filesIn(dir, CUE_FILES)).values()];
+  return new Map(files.flatMap((file) => {
+    const m = /^(\d+)\s*(.*)$/.exec(path.basename(file).replace(CUE_FILES, ''));
+    return m ? [[Number(m[1]), { name: m[2] || `Cue ${m[1]}`, file }] as const] : [];
+  }));
+}
+
+/** ST-8: one mono WAV with a sample at each note. Notes without a sample stay silent. */
 // ponytail: velocity and note length are ignored, and a tempo offset set in the admin does not move the cues.
-async function renderCues(midi: string, samplesDir: string, map: TempoMap, durationSec: number, raw: string, out: string): Promise<number[]> {
-  const files = await filesIn(samplesDir, CUE_FILES);
-  const byNote = new Map([...files].flatMap(([name, file]) => (/^\d+/.test(name) ? [[Number.parseInt(name, 10), file] as const] : [])));
+async function renderCues(notes: { tick: number; note: number }[], samples: Map<number, CueSample>, map: TempoMap, durationSec: number, raw: string, out: string): Promise<void> {
   const timeline = createTimeline(map);
-  const notes = midiNotes(await fs.readFile(midi));
-  const samples = new Map<number, Float32Array>();
+  const audio = new Map<number, Float32Array>();
   for (const note of new Set(notes.map((n) => n.note))) {
-    const file = byNote.get(note);
-    if (file) samples.set(note, await decodeF32(file, 1));
-  }
-  const cues = notes.flatMap(({ quarter, note }) => {
     const sample = samples.get(note);
-    return sample ? [{ sec: timeline.secondsAt(quarter * map.ppq), sample }] : [];
+    if (sample) audio.set(note, await decodeF32(sample.file, 1));
+  }
+  const cues = notes.flatMap(({ tick, note }) => {
+    const sample = audio.get(note);
+    return sample ? [{ sec: timeline.secondsAt(tick), sample }] : [];
   });
   await fs.writeFile(raw, mixCues(cues, durationSec, 44100));
   await writeMonoWav(raw, out);
-  return [...new Set(notes.map((n) => n.note))].filter((n) => !samples.has(n)).sort((a, b) => a - b);
 }
 
 export async function runIngest(folder: string, opts: Options = {}): Promise<{ manifest: ImportManifest; summary: string }> {
@@ -86,15 +93,15 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const position = at === -1 ? order!.length + 1 : at !== undefined ? at + 1 : undefined;
   const stems = assignSlots(song.stems);
   const wavs = await filesIn(path.join(folder, 'wav'), /\.wav$/i);
-  const midis = await filesIn(path.join(folder, 'midi'), /\.midi?$/i);
-  const tempoMid = midis.get('tempo');
-  const cuesMid = midis.get('cues');
+  const midis = [...(await filesIn(path.join(folder, 'midi'), /\.midi?$/i)).values()];
+  if (midis.length > 1) throw new Error(`midi/ takes one file with tempo and cues, found: ${midis.map((f) => path.basename(f)).join(', ')}`);
+  const midiFile = midis[0];
+  const midi = midiFile ? await fs.readFile(midiFile) : undefined;
+  const { notes, hasTempo, hasMeter } = midi ? midiInfo(midi) : { notes: [], hasTempo: false, hasMeter: false };
   const cueStem = stems.find((s) => s.slot === 'CUES');
-  if (!cueStem && (cuesMid || wavs.has(nameKey(CUES)))) stems.push({ name: CUES, slot: 'CUES' });
+  if (!cueStem && (notes.length || wavs.has(nameKey(CUES)))) stems.push({ name: CUES, displayName: CUES, slot: 'CUES' });
   const unknown = [...wavs].filter(([k]) => !stems.some((s) => nameKey(s.name) === k)).map(([, f]) => path.basename(f));
   if (unknown.length) throw new Error(`not in the stems list of song.yaml: ${unknown.join(', ')}`);
-  const unknownMidi = [...midis].filter(([k]) => k !== 'tempo' && k !== 'cues').map(([, f]) => path.basename(f));
-  if (unknownMidi.length) throw new Error(`midi/ takes only tempo.mid and cues.mid, found: ${unknownMidi.join(', ')}`);
   await checkTools();
   if (!opts.dryRun) checkEnv();
 
@@ -111,19 +118,23 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const tmp = await fs.mkdtemp(`${os.tmpdir()}/stemroom-ingest-`);
   try {
     // 3. tempo map and cues
-    const tempoMap: TempoMap = tempoMid
-      ? midiToTempoMap(await fs.readFile(tempoMid), longestSec)
+    const tempoMap: TempoMap = midi
+      ? midiToTempoMap(midi, longestSec)
       : { v: 1, ppq: 480, tempos: [{ tick: 0, bpm: 120 }], timeSignatures: [{ tick: 0, num: 4, den: 4 }], markers: [], endTick: Math.round(longestSec * 960) };
-    const missing = tempoMid ? [] : ['tempo.mid'];
-    if (cuesMid && tempoMid && longestSec > 0 && !wavs.has(nameKey(CUES))) {
+    const missing = !midi ? ['tempo.mid'] : hasTempo ? [] : ['tempo in tempo.mid'];
+    if (midi && !hasMeter) console.warn(`warning: ${title}: no time signature in the MIDI file, 4/4 is used`);
+    const samples = await cueSamples(path.join(path.dirname(path.resolve(folder)), CUES_DIR));
+    const sections = sectionsFromCues(notes, tempoMap, (n) => samples.get(n)?.name ?? `Cue ${n}`);
+    if (sections.length) tempoMap.markers = sections; // without part cues, the markers of the file stay
+    if (notes.length && hasTempo && longestSec > 0 && !wavs.has(nameKey(CUES))) {
       const out = path.join(tmp, 'cues.wav');
-      const samplesDir = path.join(path.dirname(path.resolve(folder)), CUES_DIR);
-      const noSample = await renderCues(cuesMid, samplesDir, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
+      await renderCues(notes, samples, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
+      const noSample = [...new Set(notes.map((n) => n.note))].filter((n) => !samples.has(n)).sort((a, b) => a - b);
       missing.push(...noSample.map((n) => `cue sample ${n}`));
       wavs.set(nameKey(CUES), out);
       probes.set(nameKey(CUES), await probe(out));
     }
-    missing.unshift(...stems.filter((s) => !wavs.has(nameKey(s.name))).map((s) => s.name)); // SL-4
+    missing.unshift(...stems.filter((s) => !wavs.has(nameKey(s.name))).map((s) => s.displayName)); // SL-4
 
     const rows: string[][] = [['stem', 'channels', 'aac', 'wav', 'duration']];
     const uploads: Upload[] = [];
@@ -131,7 +142,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     const aacDir = opts.dryRun ? path.join(tmp, 'aac') : path.join(folder, 'aac');
     await fs.mkdir(aacDir, { recursive: true });
 
-    for (const { name, slot } of stems) {
+    for (const { name, displayName, slot } of stems) {
       const src = wavs.get(nameKey(name));
       if (!src) {
         rows.push([name, 'missing', '-', '-', '-']);
@@ -164,7 +175,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
         { key: wavKey, file: src, contentType: 'audio/wav' },
       );
       tracks.push({
-        slot, displayName: name, role: SLOT_ROLES[slot], objectKey, peaksKey, wavKey, wavBytes: wavBytes.byteLength,
+        slot, displayName, role: SLOT_ROLES[slot], objectKey, peaksKey, wavKey, wavBytes: wavBytes.byteLength,
         contentHash: sha256(m4aBytes), bytes: m4aBytes.byteLength, channels, sampleRate: 44100, durationSec: longestSec,
       });
       rows.push([
@@ -174,8 +185,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     }
 
     uploads.push({ key: objectKeys.yaml(slug), file: yamlPath, contentType: 'application/yaml' });
-    if (cuesMid) uploads.push({ key: objectKeys.midi(slug, 'cues.mid'), file: cuesMid, contentType: 'audio/midi' });
-    if (tempoMid) uploads.push({ key: objectKeys.midi(slug, 'tempo.mid'), file: tempoMid, contentType: 'audio/midi' });
+    if (midiFile) uploads.push({ key: objectKeys.midi(slug), file: midiFile, contentType: 'audio/midi' });
 
     const manifest = ImportManifest.parse({
       slug,
@@ -186,19 +196,20 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       setlistPosition: position,
       durationSec: longestSec,
       tempoMap,
-      tempoMidiKey: tempoMid && objectKeys.midi(slug, 'tempo.mid'),
+      tempoMidiKey: midiFile && objectKeys.midi(slug),
       online: song.online,
       missing,
       tracks,
     });
 
+    const timeline = createTimeline(tempoMap);
     const appUrl = process.env.APP_URL?.replace(/\/+$/, '');
     const state = !song.online ? 'offline' : missing.length ? 'ERROR' : 'online';
     const lines = [
       `${title}: ${state}${missing.length ? `, missing: ${missing.join(', ')}` : ''}`,
       ...table(rows),
-      `tempo events: ${tempoMap.tempos.length}, time signatures: ${tempoMap.timeSignatures.length}, markers: ${
-        tempoMap.markers.length ? tempoMap.markers.map((m) => m.name).join(', ') : 'none'
+      `tempo events: ${tempoMap.tempos.length}, time signatures: ${tempoMap.timeSignatures.length}, sections: ${
+        tempoMap.markers.map((m) => `${m.name} (bar ${timeline.barBeatAt(timeline.secondsAt(m.tick)).bar})`).join(', ') || 'none'
       }`,
     ];
     if (appUrl && state === 'online') lines.push(`song URL: ${appUrl}/songs/${slug}`);
