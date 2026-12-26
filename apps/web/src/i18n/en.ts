@@ -168,6 +168,7 @@ export const en = {
     pickPart: 'Your part',
     changePart: (part: string) => `Your part: ${part}`,
     openMixer: 'Open the full mixer',
+    loadTimes: 'Loading times',
   },
   admin: {
     title: 'Stemroom admin',

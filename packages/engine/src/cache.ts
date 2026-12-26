@@ -1,3 +1,5 @@
+import { mark } from './marks.ts';
+
 const CACHE_NAME = 'stemroom-audio-v1';
 const INDEX_KEY = 'stemroom-audio-index-v1';
 export const CACHE_LIMIT_BYTES = 1.5 * 1024 ** 3; // EN-16
@@ -39,7 +41,9 @@ function writeIndex(index: Index) {
 type OnProgress = (loaded: number, data: Uint8Array<ArrayBuffer>) => void;
 
 async function fetchBytes(url: string, onProgress: OnProgress): Promise<ArrayBuffer> {
+  const name = new URL(url, location.href).pathname.split('/').pop();
   const res = await fetch(url);
+  mark(`${name} answers, ${res.headers.get('content-length')} bytes`);
   if (!res.ok || !res.body) throw new Error(`fetch ${url} failed: ${res.status}`);
   const reader = res.body.getReader();
   let data = new Uint8Array(Number(res.headers.get('content-length')) || 1 << 20);
@@ -47,6 +51,7 @@ async function fetchBytes(url: string, onProgress: OnProgress): Promise<ArrayBuf
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    if (loaded < 350_000 && loaded + value.length >= 350_000) mark(`${name} 350 KB`);
     if (loaded + value.length > data.length) {
       const bigger = new Uint8Array(Math.max(data.length * 2, loaded + value.length));
       bigger.set(data);
@@ -56,6 +61,7 @@ async function fetchBytes(url: string, onProgress: OnProgress): Promise<ArrayBuf
     loaded += value.length;
     onProgress(loaded, data);
   }
+  mark(`${name} all here`);
   return loaded === data.length ? data.buffer : data.slice(0, loaded).buffer;
 }
 
@@ -70,8 +76,10 @@ export async function loadAudioBytes(
   const cache = await caches.open(CACHE_NAME);
   const key = `/__audio/${objectKey}`;
   const hit = await cache.match(key);
+  mark(`cache ${hit ? 'has' : 'misses'} ${objectKey.split('/').pop()?.slice(0, 16)}`);
   if (hit) {
     const bytes = await hit.arrayBuffer();
+    mark('read from the cache');
     onProgress(bytes.byteLength, new Uint8Array(bytes));
     const index = readIndex();
     index[objectKey] = { bytes: bytes.byteLength, lastUsed: Date.now() };
@@ -93,7 +101,9 @@ export async function loadAudioBytes(
       delete index[k];
     }
     writeIndex(index);
+    mark('saved to the cache');
   } catch (err) {
+    mark(`cache failed: ${String(err)}`);
     console.warn('audio cache put failed', err);
   }
   return { bytes, fromCache: false };

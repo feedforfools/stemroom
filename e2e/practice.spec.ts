@@ -40,6 +40,11 @@ test('PH-3, PH-4: the slider, click and part decide what sounds', async ({ page 
   await page.getByRole('slider', { name: 'Balance between the band and your part' }).fill('4'); // catches in the middle
   await expect(page.getByText('The whole song')).toBeVisible();
 
+  await button(page, 'Your part: Bass').click();
+  await button(page, 'Loading times').click();
+  await expect(page.locator('pre')).toContainText('first sound');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+
   // another part: the same place, still playing
   const before = await position(page);
   await button(page, 'Your part: Bass').click();

@@ -4,6 +4,7 @@ import type { TempoTimeline } from '@stemroom/tempo';
 import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput, MasterAnalysis } from './index.ts';
 import { cutFrames, FRAME, readIndex } from './aac.ts';
 import { loadAudioBytes } from './cache.ts';
+import { mark } from './marks.ts';
 import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure.ts';
 
 type Loop = { startSec: number; endSec: number };
@@ -98,6 +99,7 @@ class EngineImpl implements Engine {
   private setState(s: EngineState) {
     if (this.state === s) return;
     this.state = s;
+    mark(`player: ${s}`);
     this.emit('state', s);
   }
   getState() {
@@ -133,6 +135,7 @@ class EngineImpl implements Engine {
     // EN-11
     ctx.onstatechange = () => {
       const s: string = ctx.state;
+      mark(`sound: ${s}`);
       if ((s === 'suspended' || s === 'interrupted') && (this.state === 'counting' || this.state === 'playing')) this.pause();
     };
     this.ctx = ctx;
@@ -205,6 +208,7 @@ class EngineImpl implements Engine {
   // EN-21: the buffers have their full length from the start and fill up, also while they play.
   private async loadInPieces(input: LoadInput, id: number) {
     const ctx = this.getCtx();
+    mark(`in pieces, ${ctx.sampleRate} Hz, sound ${ctx.state}`);
     this.setSong(input);
     this.offset = input.startSec ?? 0;
     for (const t of input.tracks) {
@@ -264,11 +268,13 @@ class EngineImpl implements Engine {
     download.catch(() => {}); // awaited below, maybe only after a piece
     let index = readIndex(data, 0);
     const done = new Set<number>();
+    mark(`${t.slot} starts`);
     while (id === this.loadId) {
       index ??= index === null ? null : readIndex(data, loaded);
       if (index === null || (whole && !index)) {
         await download; // not a file that we can cut
         const buf = await ctx.decodeAudioData(whole as unknown as ArrayBuffer);
+        mark(`${t.slot} decoded whole`);
         if (id !== this.loadId) return;
         write(buf, 0, 0);
         break;
@@ -286,7 +292,9 @@ class EngineImpl implements Engine {
         const p = Array.from({ length: count }, (_, i) => (near + i) % count).find((i) => !done.has(i) && offsets[end(i)]! <= loaded);
         if (p !== undefined) {
           const first = Math.max(0, p * PIECE - PREROLL);
+          const t0 = performance.now();
           const buf = await ctx.decodeAudioData(cutFrames(data, index, first, end(p)));
+          if (done.size === 0 || done.size === count - 1) mark(`${t.slot} piece ${done.size + 1}/${count}, ${Math.round(performance.now() - t0)} ms`);
           if (id !== this.loadId) return;
           if (buf.length !== (end(p) - first) * FRAME) {
             index = null; // this browser cuts differently: take the whole file
@@ -467,8 +475,10 @@ class EngineImpl implements Engine {
     const ctx = this.getCtx();
     const nav = navigator as NavigatorWithAudioSession;
     if (nav.audioSession) nav.audioSession.type = 'playback'; // EN-10
+    mark(`play, sound ${ctx.state}`);
     await ctx.resume(); // also while the song loads: iOS unlocks the sound only inside a tap
     if (this.state !== 'ready' && this.state !== 'paused') return;
+    mark('sound unlocked');
     if (!this.isLoaded(this.offset, START_AHEAD)) return; // EN-21
 
     let position = this.offset >= this.durationSec ? 0 : this.offset;

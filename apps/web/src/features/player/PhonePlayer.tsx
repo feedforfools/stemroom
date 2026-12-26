@@ -4,7 +4,7 @@ import './phone.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import Link from 'next/link';
-import { createEngine } from '@stemroom/engine';
+import { createEngine, loadTimes, mark } from '@stemroom/engine';
 import type { InstrumentRole, SignedUrls, SongManifest, TrackSlot } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
@@ -70,6 +70,7 @@ export default function PhonePlayer({
   const [cues, setCues] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [sheet, setSheet] = useState<'part' | 'comments' | null>(null);
+  const [times, setTimes] = useState('');
   const [peaks, setPeaks] = useState<Partial<Record<TrackSlot, Int8Array>>>({});
   const [now, setNow] = useState<{ index: number; bars: number; sec: number; note: string | null }>({ index: 0, bars: 0, sec: 0, note: null });
 
@@ -185,6 +186,7 @@ export default function PhonePlayer({
   // LD-1: the band mix, the part and the cues. Another part loads its own pair and goes on from the same place.
   useEffect(() => {
     let alive = true;
+    mark(`load ${slug}, ${part}`, true);
     void (async () => {
       try {
         if (Date.parse(links.current.expiresAt) - Date.now() < URL_REFRESH_MS) {
@@ -221,6 +223,7 @@ export default function PhonePlayer({
       if (x.slot === 'CUES') continue;
       fetch(x.peaksUrl)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => (mark(`waveform ${x.slot}, ${b.byteLength} bytes`), b))
         .then((b) => alive && setPeaks((o) => ({ ...o, [x.slot]: new Int8Array(b) })))
         .catch(() => {}); // a flat line
     }
@@ -276,6 +279,8 @@ export default function PhonePlayer({
     const [accent, cycle, surface3] = ['--color-accent', '--color-cycle', '--color-surface-3'].map(cssColor) as [string, string, string];
     let raf = 0;
     let last = '';
+    let before = performance.now();
+    let heard = false;
 
     const drawTape = (pos: number, shown: [number, number], loop: number) => {
       const [g, w, h] = fit(tape.current!);
@@ -363,6 +368,13 @@ export default function PhonePlayer({
 
     const tick = () => {
       const l = live.current;
+      const at = performance.now();
+      if (at - before > 300) mark(`page stood still for ${Math.round(at - before)} ms`);
+      before = at;
+      if (!heard && engine.getState() === 'playing' && Object.values(engine.getLevels()).some((v) => v > 0.001)) {
+        heard = true;
+        mark('first sound');
+      }
       if (!l.drag?.moved) {
         if (l.vel !== 0) {
           l.pos = Math.min(durationSec - 0.05, Math.max(0, l.pos + l.vel));
@@ -608,6 +620,10 @@ export default function PhonePlayer({
           ))}
           <li className="border-t border-line">
             <a href="?mixer=1" className="flex min-h-[52px] items-center text-[14px] text-fg-muted">{t.openMixer}</a>
+          </li>
+          <li className="border-t border-line">
+            <button type="button" className="flex min-h-[52px] w-full items-center text-[14px] text-fg-muted" onClick={() => setTimes(times ? '' : loadTimes().join('\n'))}>{t.loadTimes}</button>
+            {times && <pre className="overflow-x-auto font-mono text-[10px] leading-[1.35] select-text">{times}</pre>}
           </li>
         </ul>
       </Sheet>
