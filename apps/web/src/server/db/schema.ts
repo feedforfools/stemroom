@@ -1,4 +1,4 @@
-import type { MixStateV1, TempoMap } from '@stemroom/shared';
+import type { MixStateV1, PracticeMix, TempoMap } from '@stemroom/shared';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -35,7 +35,7 @@ export const trackSlot = pgEnum('track_slot', [
   'CUES',
 ]);
 
-export const instrumentRole = pgEnum('instrument_role', ['vocals', 'keys', 'guitar', 'drums', 'bass', 'other']);
+export const instrumentRole = pgEnum('instrument_role', ['vocals', 'bv1', 'bv2', 'keys', 'guitar', 'drums', 'bass', 'none']);
 
 export const members = pgTable('members', {
   id: uuid().primaryKey().defaultRandom(),
@@ -61,6 +61,7 @@ export const songs = pgTable('songs', {
   tempo_midi_key: text(), // R2 key of the source MIDI. Null = not uploaded yet.
   is_online: boolean().notNull().default(true), // 'online' in song.yaml
   missing: text().array().notNull().default(sql`'{}'`), // what song.yaml expects and the folder did not have
+  practice: jsonb().$type<PracticeMix[]>().notNull().default([]), // the phone mixes (PH-2)
   tempo_offset_sec: doublePrecision().notNull().default(0), // song time of MIDI tick 0
   revision: integer().notNull().default(1), // +1 on each import of this song
   is_archived: boolean().notNull().default(false),

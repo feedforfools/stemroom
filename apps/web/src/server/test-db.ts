@@ -58,7 +58,7 @@ export function testManifest(slug: string, slots: TrackSlot[] = ['LV', 'BASS'], 
     tracks: slots.map((slot) => ({
       slot,
       displayName: slot,
-      role: 'other',
+      role: 'none',
       objectKey: `songs/${slug}/tracks/${slot}-a.m4a`,
       peaksKey: `songs/${slug}/peaks/${slot}-a.peaks`,
       contentHash: 'a'.repeat(64),

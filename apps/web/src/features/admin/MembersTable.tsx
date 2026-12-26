@@ -1,7 +1,7 @@
 'use client';
 
-import { InstrumentRole, MemberInput, MemberPatch } from '@stemroom/shared';
-import type { Member } from '@stemroom/shared';
+import { MemberInput, MemberPatch, MemberRole } from '@stemroom/shared';
+import type { InstrumentRole, Member } from '@stemroom/shared';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { en } from '@/i18n/en';
@@ -10,10 +10,10 @@ import { btn, checkLabel, colorInput, errorText, field, type Note, NoteView, pri
 import { useWrite } from './useWrite.ts';
 
 const t = en.admin.membersPage;
-const ROLES = InstrumentRole.options;
+const ROLES = MemberRole.options;
 const canonical = (roles: readonly InstrumentRole[]) => ROLES.filter((r) => roles.includes(r));
 
-function RoleBoxes({ roles, label, onChange }: { roles: InstrumentRole[]; label: string; onChange: (r: InstrumentRole[]) => void }) {
+function RoleBoxes({ roles, label, onChange }: { roles: InstrumentRole[]; label: string; onChange: (r: MemberRole[]) => void }) {
   return (
     <div role="group" aria-label={label} className="roles">
       {ROLES.map((r) => (
@@ -24,7 +24,7 @@ function RoleBoxes({ roles, label, onChange }: { roles: InstrumentRole[]; label:
             checked={roles.includes(r)}
             onChange={(e) => onChange(canonical(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r)))}
           />
-          {r}
+          {en.roles[r]}
         </label>
       ))}
     </div>
@@ -46,7 +46,7 @@ function MemberRow({ member }: { member: Member }) {
   if (draft.name !== saved.name) patch.name = draft.name;
   if (draft.shortName !== saved.shortName) patch.shortName = draft.shortName;
   if (draft.color !== saved.color) patch.color = draft.color;
-  if (draft.roles.join() !== saved.roles.join()) patch.roles = draft.roles;
+  if (draft.roles.join() !== saved.roles.join()) patch.roles = canonical(draft.roles);
   if (draft.isActive !== saved.isActive) patch.isActive = draft.isActive;
   const dirty = Object.keys(patch).length > 0;
 
@@ -106,7 +106,7 @@ function AddMember() {
   const [name, setName] = useState('');
   const [shortName, setShortName] = useState('');
   const [color, setColor] = useState('#38bdf8');
-  const [roles, setRoles] = useState<InstrumentRole[]>([]);
+  const [roles, setRoles] = useState<MemberRole[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

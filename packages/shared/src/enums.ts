@@ -3,8 +3,12 @@ import { z } from 'zod';
 export const TrackSlot = z.enum(['LV', 'BV1', 'BV2', 'KEYS', 'GTR', 'DRUMS', 'BASS', 'BACKING', 'SPARE1', 'SPARE2', 'CUES']);
 export type TrackSlot = z.infer<typeof TrackSlot>;
 
-export const InstrumentRole = z.enum(['vocals', 'keys', 'guitar', 'drums', 'bass', 'other']);
+export const InstrumentRole = z.enum(['vocals', 'bv1', 'bv2', 'keys', 'guitar', 'drums', 'bass', 'none']);
 export type InstrumentRole = z.infer<typeof InstrumentRole>;
+
+/** What a member can play. 'none' is only for tracks that nobody plays, like the cues. */
+export const MemberRole = InstrumentRole.exclude(['none']);
+export type MemberRole = z.infer<typeof MemberRole>;
 
 export const CommentTrackSlot = z.union([TrackSlot, z.literal('CLICK')]);
 export type CommentTrackSlot = z.infer<typeof CommentTrackSlot>;
@@ -25,16 +29,16 @@ export const SLOT_DEFAULT_NAMES: Record<TrackSlot, string> = {
 
 export const SLOT_ROLES: Record<TrackSlot, InstrumentRole> = {
   LV: 'vocals',
-  BV1: 'vocals',
-  BV2: 'vocals',
+  BV1: 'bv1',
+  BV2: 'bv2',
   KEYS: 'keys',
   GTR: 'guitar',
   DRUMS: 'drums',
   BASS: 'bass',
-  BACKING: 'other',
-  SPARE1: 'other',
-  SPARE2: 'other',
-  CUES: 'other',
+  BACKING: 'none',
+  SPARE1: 'none',
+  SPARE2: 'none',
+  CUES: 'none',
 };
 
 // Fixed mixer colors per slot; readable on a dark background.

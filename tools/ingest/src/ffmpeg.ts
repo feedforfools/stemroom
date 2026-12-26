@@ -60,6 +60,21 @@ export async function transcode(src: string, out: string, durationSec: number, c
   ]);
 }
 
+/**
+ * PH-2: the sum of the stems, as loud as in Logic, in one stereo AAC file. The sum can pass full scale, so a limiter catches the peaks.
+ * A mono file goes to both sides at -3 dB, like a centred channel in the mixer.
+ */
+export async function mixDown(srcs: { file: string; channels: number }[], out: string, durationSec: number, comment: string): Promise<void> {
+  const inputs = srcs.map(({ channels }, i) => `[${i}:a]aresample=44100,aformat=fltp,${channels === 1 ? 'pan=stereo|c0=0.7071*c0|c1=0.7071*c0' : 'anull'}[s${i}]`);
+  await run('ffmpeg', [
+    '-y', '-v', 'error', ...srcs.flatMap((s) => ['-i', s.file]),
+    '-filter_complex',
+    `${inputs.join(';')};${srcs.map((_, i) => `[s${i}]`).join('')}amix=inputs=${srcs.length}:normalize=0,alimiter=limit=0.89:level=disabled:latency=1,apad=whole_dur=${durationSec}`,
+    '-t', String(durationSec), '-ar', '44100', '-c:a', 'aac', '-b:a', BITRATE[2], '-metadata', `comment=${comment}`,
+    '-movflags', '+faststart', out,
+  ]);
+}
+
 async function pcm(file: string, bits: 16 | 24): Promise<Buffer> {
   const { stdout } = await run('ffmpeg', ['-v', 'error', '-i', file, '-f', `s${bits}le`, '-'], { encoding: 'buffer', maxBuffer: 2 ** 30 });
   return stdout;

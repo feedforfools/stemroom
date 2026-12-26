@@ -77,10 +77,10 @@ function TrackRow({
       </label>
       <label>
         <span className="label">{t.role}</span>
-        <select aria-label={t.roleLabel(who)} value={role} onChange={(e) => clear(setRole)(e.target.value as InstrumentRole)} className={`${field} capitalize`}>
+        <select aria-label={t.roleLabel(who)} value={role} onChange={(e) => clear(setRole)(e.target.value as InstrumentRole)} className={field}>
           {InstrumentRole.options.map((r) => (
             <option key={r} value={r}>
-              {r}
+              {en.roles[r]}
             </option>
           ))}
         </select>

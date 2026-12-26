@@ -1,5 +1,15 @@
 export const en = {
   appName: 'Stemroom',
+  roles: {
+    vocals: 'Lead vocal',
+    bv1: 'Backing vocals 1',
+    bv2: 'Backing vocals 2',
+    keys: 'Keys',
+    guitar: 'Guitar',
+    drums: 'Drums',
+    bass: 'Bass',
+    none: 'None',
+  },
   enter: {
     title: 'Enter the band room',
     passwordLabel: 'Band password',
@@ -132,6 +142,15 @@ export const en = {
     renderFailed: 'Could not render the mix.',
     mixer: 'Mixer',
     close: 'Close',
+  },
+  phone: {
+    version: 'Version',
+    full: 'Full song',
+    without: (part: string) => `Without ${part}`,
+    only: (part: string) => `Only ${part}`,
+    part: 'Instrument:',
+    sections: 'Sections',
+    openMixer: 'Open the full mixer',
   },
   admin: {
     title: 'Stemroom admin',

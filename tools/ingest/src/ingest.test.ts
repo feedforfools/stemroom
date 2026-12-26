@@ -63,6 +63,22 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     }
   });
 
+  it('PH-2: one mix of all stems, and one without each part', async () => {
+    const { manifest, summary } = await runIngest(song('Fixture Song'), { dryRun: true, keepTemp: true });
+    const kept = /temp dir kept: (.+)$/m.exec(summary)![1]!;
+    expect(manifest.practice!.map((m) => [m.without, m.objectKey])).toEqual([
+      [null, 'fixture-song/practice/full.m4a'],
+      ...[['LV', 'lv'], ['KEYS', 'keys'], ['BASS', 'bass'], ['DRUMS', 'drums']].map(([slot, name]) => [slot, `fixture-song/practice/no-${name}.m4a`]),
+    ]);
+    const [full, rest, keys] = await Promise.all(
+      [path.join(kept, 'practice/full.m4a'), path.join(kept, 'practice/no-keys.m4a'), path.join(song('Fixture Song'), 'wav/keys.wav')].map((f) => decodeF32(f, 2)),
+    );
+    rmSync(kept, { recursive: true, force: true });
+    const rms = (at: (i: number) => number) => Math.sqrt(Array.from({ length: 44100 * 20 }, (_, i) => at(i) ** 2).reduce((a, b) => a + b, 0) / (44100 * 20));
+    // full mix - mix without the keys = the keys, except for what AAC loses
+    expect(rms((i) => full![i]! - rest![i]! - keys![i]!)).toBeLessThan(0.2 * rms((i) => keys![i]!));
+  });
+
   it('DL-6: the FLAC holds the samples of the source, 24-bit included, and is the same on every run', async () => {
     const [src, a, b] = ['deep.wav', 'a.flac', 'b.flac'].map((f) => path.join(tmp, f)) as [string, string, string];
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=0.5:r=48000:seed=1', '-ac', '2', '-c:a', 'pcm_s24le', src]);

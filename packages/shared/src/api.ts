@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CommentTrackSlot, InstrumentRole, TrackSlot } from './enums.ts';
+import { CommentTrackSlot, InstrumentRole, MemberRole, TrackSlot } from './enums.ts';
 import { TempoMap } from './tempo.ts';
 
 const iso = z.iso.datetime({ offset: true });
@@ -28,7 +28,7 @@ export const MemberInput = z.object({
   name: z.string().min(1).max(100),
   shortName: z.string().min(1).max(12),
   color,
-  roles: z.array(InstrumentRole),
+  roles: z.array(MemberRole),
 });
 export type MemberInput = z.infer<typeof MemberInput>;
 
@@ -56,6 +56,11 @@ export const SongListItem = z.object({
   wavBytes: z.number().int().nullable(),
 });
 export type SongListItem = z.infer<typeof SongListItem>;
+
+/** PH-2: the whole song in one stereo file, without one stem or complete (null). For the phone player. */
+const PracticeMix = z.object({ without: TrackSlot.nullable(), objectKey: z.string(), bytes: z.number().int() });
+export type PracticeMix = z.infer<typeof PracticeMix>;
+const PracticeLink = z.object({ without: TrackSlot.nullable(), url: z.string() });
 
 export const SongManifest = z.object({
   id: z.uuid(),
@@ -94,6 +99,7 @@ export const SongManifest = z.object({
       wavBytes: z.number().int().nullable(), // size of the WAV that the browser makes from it
     }),
   ),
+  practice: z.array(PracticeLink), // empty = imported before the phone mixes existed
   urlsExpireAt: iso,
 });
 export type SongManifest = z.infer<typeof SongManifest>;
@@ -149,6 +155,7 @@ export const ImportManifest = z.object({
       wavBytes: z.number().int().optional(),
     }),
   ),
+  practice: z.array(PracticeMix).optional(),
 });
 export type ImportManifest = z.infer<typeof ImportManifest>;
 
@@ -200,6 +207,7 @@ export type TrackPatch = z.infer<typeof TrackPatch>;
 
 export const SignedUrls = z.object({
   tracks: z.array(z.object({ slot: TrackSlot, audioUrl: z.string(), peaksUrl: z.string(), flacUrl: z.string().nullable() })),
+  practice: z.array(PracticeLink),
   expiresAt: iso,
 });
 export type SignedUrls = z.infer<typeof SignedUrls>;

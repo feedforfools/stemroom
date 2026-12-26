@@ -35,9 +35,9 @@ export type PanelProps = {
   onCancelDraft: () => void;
   onPost: (body: string) => Promise<string | null>;
   write: Write;
-  onLoop: (region: Region) => void;
-  collapsed: boolean;
-  onCollapsed: (v: boolean) => void;
+  onLoop?: (region: Region) => void; // absent: the player has no loop
+  collapsed?: boolean; // side panel only
+  onCollapsed?: (v: boolean) => void;
 };
 
 function useNow(): number {
@@ -147,7 +147,7 @@ export default function CommentPanel(p: PanelProps) {
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
         <h2 className="text-[13px] font-semibold">{t.title}</h2>
         <span className="rounded-full bg-surface-2 px-2 text-[11px] tabular-nums">{p.openCount}</span>
-        <button type="button" aria-label={t.closePanel} className="btn-ghost ml-auto" onClick={() => setCollapsed(true)}>
+        <button type="button" aria-label={t.closePanel} className="btn-ghost ml-auto" onClick={() => setCollapsed?.(true)}>
           <Icon name="chevronRight" />
         </button>
       </div>

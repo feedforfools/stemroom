@@ -22,6 +22,7 @@ My Setlist/
       lv.wav
       bass.wav
     aac/              made for you, do not edit
+    practice/         made for you: the mixes for the phone player
   Next Song/
     song.yaml
 ```

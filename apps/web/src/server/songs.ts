@@ -1,4 +1,4 @@
-import type { SongListItem, SongManifest } from '@stemroom/shared';
+import type { PracticeMix, SongListItem, SongManifest } from '@stemroom/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { getDb } from './db/index.ts';
 import { comments, member_song_visits, songs, tracks } from './db/schema.ts';
@@ -58,6 +58,8 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
   }));
 }
 
+export const signPractice = (mixes: PracticeMix[]) => Promise.all(mixes.map(async (m) => ({ without: m.without, url: await signGet(m.objectKey) })));
+
 export async function getManifest(slug: string): Promise<SongManifest | null> {
   const db = getDb();
   const [song] = await db
@@ -90,6 +92,7 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
         wavBytes: t.wav_bytes,
       })),
     ),
+    practice: await signPractice(song.practice),
     urlsExpireAt: new Date(Date.now() + URL_TTL_SEC * 1000).toISOString(),
   };
 }

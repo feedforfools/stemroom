@@ -16,6 +16,7 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
       tempo_midi_key: manifest.tempoMidiKey ?? null,
       is_online: manifest.online,
       missing: manifest.missing,
+      practice: manifest.practice ?? [],
     };
 
     const [existing] = await tx.select().from(songs).where(eq(songs.slug, manifest.slug));

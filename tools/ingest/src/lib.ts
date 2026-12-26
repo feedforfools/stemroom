@@ -119,6 +119,7 @@ export const objectKeys = {
   midi: (slug: string) => `${slug}/midi/tempo.mid`, // one fixed name, so a renamed file leaves nothing behind
   aac: (slug: string, name: string) => `${slug}/aac/${name}.m4a`,
   flac: (slug: string, name: string) => `${slug}/flac/${name}.flac`,
+  practice: (slug: string, name: string) => `${slug}/practice/${name}.m4a`,
   peaks: (slug: string, name: string) => `${slug}/peaks/${name}.peaks`,
 };
 

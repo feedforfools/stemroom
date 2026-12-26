@@ -6,20 +6,14 @@ import { useRouter } from 'next/navigation';
 import { createEngine, estimateDecodedBytes, gates, loadAudioBytes } from '@stemroom/engine';
 import type { MasterAnalysis, ChannelId, ChannelParams, EngineState, LoadInput } from '@stemroom/engine';
 import { defaultMix, MixStateV1, SLOT_COLORS } from '@stemroom/shared';
-import type { CommentTrackSlot, InstrumentRole, SignedUrls, SongManifest, Thread, TrackSlot } from '@stemroom/shared';
+import type { InstrumentRole, SignedUrls, SongManifest, TrackSlot } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
-import * as api from '../comments/api.ts';
 import CommentMarkers from '../comments/CommentMarkers.tsx';
 import CommentPanel from '../comments/CommentPanel.tsx';
-import type { PanelProps } from '../comments/CommentPanel.tsx';
-import type { Draft } from '../comments/Composer.tsx';
-import { filterThreads } from '../comments/logic.ts';
-import type { Filter } from '../comments/logic.ts';
-import type { Write } from '../comments/ThreadView.tsx';
 import type { BandMember } from '../comments/types.ts';
 import { useCollapsed } from '../comments/useCollapsed.ts';
-import { useThreads } from '../comments/useThreads.ts';
+import { useCommentPanel } from '../comments/useCommentPanel.ts';
 import ChannelStrip from './ChannelStrip.tsx';
 import { VFader } from './Controls.tsx';
 import Icon from '../ui/Icon.tsx';
@@ -116,15 +110,8 @@ export default function SongPlayer({
   const desktop = useSyncExternalStore(subscribeWide, () => window.matchMedia('(min-width: 768px)').matches, () => true);
 
   // ---- comments (CM-*) ----
-  const { threads, mutate } = useThreads(slug);
-  const [filter, setFilter] = useState<Filter>('open'); // CM-7: resolved threads are hidden by default
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false); // phone sheet
   const [collapsed, setCollapsed] = useCollapsed();
-  const membersById = useMemo(() => Object.fromEntries(members.map((m) => [m.id, m])), [members]);
-  const visibleThreads = useMemo(() => filterThreads(threads, filter, memberId), [threads, filter, memberId]);
-  const openCount = useMemo(() => threads.filter((th) => !th.resolvedAt).length, [threads]);
 
   const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string>, flac: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.flacUrl])) as Record<string, string | null> });
   const loadAudio = useRef<() => Promise<void>>(async () => {});
@@ -248,60 +235,24 @@ export default function SongPlayer({
   }, [setLoop]);
 
   // ---- comments: panel, selection, writes ----
-  const openPanel = () => (desktop ? setCollapsed(false) : setCommentsOpen(true));
-  const selectThread = (th: Thread | null) => {
-    setSelectedId(th?.id ?? null);
-    if (!th) return;
-    engine.seek(th.startSec); // CM-8
-    openPanel();
-  };
-  const write: Write = async (fn) => {
-    try {
-      const res = await mutate(fn);
-      if (res.status === 403) router.push('/who'); // AUTH-2
-      if (!res.ok) return { error: en.comments.writeFailed };
-      return { error: null, data: res.status === 204 ? undefined : await res.json() };
-    } catch {
-      return { error: en.comments.writeFailed };
-    }
-  };
-  // CM-3: default range = the loop when it is on, else a point at the playhead
-  const newDraft = () => {
-    const l = loopRef.current;
-    const pos = Math.min(manifest.durationSec, Math.max(0, engine.getPosition()));
-    setDraft({ lane: null, region: loopOnRef.current && l ? { ...l } : { startSec: pos, endSec: pos } });
-    openPanel();
-  };
-  const postThread = async (body: string) => {
-    if (!draft) return null;
-    const r = await write(() => api.postThread(slug, { trackSlot: draft.lane, startSec: draft.region.startSec, endSec: draft.region.endSec, body }));
-    if (r.error) return r.error;
-    const th = r.data as Thread;
-    setDraft(null);
-    if (filterThreads([th], filter, memberId).length === 0) setFilter('all');
-    setSelectedId(th.id);
-    return null;
-  };
-  const panelProps: Omit<PanelProps, 'variant'> = {
-    threads: visibleThreads,
-    openCount,
-    filter,
-    onFilter: setFilter,
-    members: membersById,
+  const { visibleThreads, openCount, membersById, selectedId, selectThread, draft, openDraft, panelProps } = useCommentPanel({
+    manifest,
+    members,
     memberId,
     isAdmin,
     timeline,
-    durationSec: manifest.durationSec,
-    tracks: manifest.tracks.map((x): { slot: CommentTrackSlot; name: string } => ({ slot: x.slot, name: x.displayName })),
-    selectedId,
-    onSelect: selectThread,
-    draft,
-    onNew: newDraft,
-    onDraftLane: (lane) => setDraft((d) => d && { ...d, lane }),
-    onCancelDraft: () => setDraft(null),
-    onPost: postThread,
-    write,
-    onLoop: (r) => {
+    onSeek: (sec) => engine.seek(sec),
+    onOpen: () => (desktop ? setCollapsed(false) : setCommentsOpen(true)),
+    // CM-3: default range = the loop when it is on, else a point at the playhead
+    newRegion: () => {
+      const l = loopRef.current;
+      const pos = Math.min(manifest.durationSec, Math.max(0, engine.getPosition()));
+      return loopOnRef.current && l ? { ...l } : { startSec: pos, endSec: pos };
+    },
+  });
+  const panel = {
+    ...panelProps,
+    onLoop: (r: Region) => {
       if (r.startSec < manifest.durationSec) setLoop({ startSec: r.startSec, endSec: Math.min(r.endSec, manifest.durationSec) }, true); // LP-4
     },
     collapsed,
@@ -785,10 +736,7 @@ export default function SongPlayer({
               />
             )}
             commentDraft={draft}
-            onCommentDraft={(lane, region) => {
-              setDraft({ lane, region });
-              openPanel();
-            }}
+            onCommentDraft={(lane, region) => openDraft({ lane, region })}
           />
           {desktop && mixerOpen && (
             <section aria-label={t.mixer} className="daw-mixer flex h-[min(360px,42dvh)] shrink-0 flex-col border-t border-line-strong bg-bg">
@@ -803,11 +751,11 @@ export default function SongPlayer({
             </section>
           )}
         </div>
-        {desktop && <CommentPanel variant="side" {...panelProps} />}
+        {desktop && <CommentPanel variant="side" {...panel} />}
       </div>
       {!desktop && (
         <Sheet open={commentsOpen} onClose={() => setCommentsOpen(false)} label={en.comments.title} variant="full">
-          <CommentPanel variant="sheet" {...panelProps} />
+          <CommentPanel variant="sheet" {...panel} />
         </Sheet>
       )}
       <Sheet open={sheet !== null} onClose={() => setSheet(null)} label={sheetName} variant="bottom">

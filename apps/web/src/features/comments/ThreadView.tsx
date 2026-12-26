@@ -32,7 +32,7 @@ export default function ThreadView({
   isAdmin: boolean;
   now: number;
   write: Write;
-  onLoop: (region: Region) => void;
+  onLoop?: (region: Region) => void;
 }) {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [reply, setReply] = useState('');
@@ -135,7 +135,7 @@ export default function ThreadView({
             <button type="button" className="btn h-7 text-[12px]" disabled={busy} onClick={() => void run(() => api.setResolved(thread.id, !thread.resolvedAt))}>
               {thread.resolvedAt ? t.reopen : t.resolve}
             </button>
-            {thread.endSec > thread.startSec && (
+            {onLoop && thread.endSec > thread.startSec && (
               <button type="button" className="btn h-7 text-[12px]" onClick={() => onLoop({ startSec: thread.startSec, endSec: thread.endSec })}>
                 <Icon name="cycle" size={13} />
                 {t.loopThis}

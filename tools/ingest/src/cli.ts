@@ -3,10 +3,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap } from '@stemroom/shared';
+import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap, type TrackSlot } from '@stemroom/shared';
 import { createTimeline, midiInfo, midiToTempoMap } from '@stemroom/tempo';
 import { parse as parseYaml } from 'yaml';
-import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, probe, toFlac, transcode, writeMonoWav } from './ffmpeg.ts';
+import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, mixDown, probe, toFlac, transcode, writeMonoWav } from './ffmpeg.ts';
 import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseSetlist, sectionsFromCues, SETLIST_FILE, sha256, songSlug, SongYaml } from './lib.ts';
 import { makeClient, put, remoteHash } from './r2.ts';
 
@@ -16,6 +16,7 @@ const ENV_VARS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', '
 const USAGE = `Usage: pnpm ingest <setlist folder or song folder> [--dry-run] [--keep-temp] [--help]`;
 const CUES = SLOT_DEFAULT_NAMES.CUES;
 const CUES_DIR = '_cues';
+const NOT_A_PART: TrackSlot[] = ['BACKING', 'CUES']; // nobody practises without these
 const CUE_FILES = /\.(wav|aiff?|mp3|m4a)$/i;
 
 function checkEnv(): void {
@@ -139,6 +140,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     const rows: string[][] = [['stem', 'channels', 'aac', 'flac', 'duration']];
     const uploads: Upload[] = [];
     const tracks: ImportManifest['tracks'] = [];
+    const mixed: { slot: TrackSlot; name: string; file: string; channels: number; hash: string }[] = [];
     const aacDir = opts.dryRun ? path.join(tmp, 'aac') : path.join(folder, 'aac');
     await fs.mkdir(aacDir, { recursive: true });
 
@@ -152,7 +154,9 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       if (p.channels > 2) throw new Error(`${name}.wav: ${p.channels} channels, only mono and stereo are supported`);
       // 4. transcode, unless aac/ already holds this exact WAV at this length and quality
       const m4a = path.join(aacDir, `${name}.m4a`);
-      const stamp = `${sha256(await fs.readFile(src))} ${longestSec} ${BITRATE[1]} ${BITRATE[2]}`;
+      const hash = sha256(await fs.readFile(src));
+      mixed.push({ slot, name, file: src, channels: p.channels, hash });
+      const stamp = `${hash} ${longestSec} ${BITRATE[1]} ${BITRATE[2]}`;
       const made = existsSync(m4a) ? await probe(m4a).catch(() => null) : null; // null: a half-written file
       let channels: 1 | 2;
       if (made?.comment === stamp) channels = made.channels as 1 | 2;
@@ -187,6 +191,24 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       ]);
     }
 
+    // PH-2: the phone mixes, unless practice/ already holds the mix of these exact WAVs
+    const practice: ImportManifest['practice'] = [];
+    const practiceDir = opts.dryRun ? path.join(tmp, 'practice') : path.join(folder, 'practice');
+    const versions = [null, ...mixed.filter((s) => !NOT_A_PART.includes(s.slot))];
+    for (const without of versions) {
+      const srcs = mixed.filter((s) => s !== without);
+      if (!srcs.some((s) => s.slot !== 'CUES')) continue;
+      await fs.mkdir(practiceDir, { recursive: true });
+      const name = without ? `no-${without.name}` : 'full';
+      const file = path.join(practiceDir, `${name}.m4a`);
+      const stamp = sha256(Buffer.from(`1 ${longestSec} ${BITRATE[2]} ${srcs.map((s) => s.hash).join(' ')}`));
+      const made = existsSync(file) ? await probe(file).catch(() => null) : null;
+      if (made?.comment !== stamp) await mixDown(srcs, file, longestSec, stamp);
+      const objectKey = objectKeys.practice(slug, name);
+      uploads.push({ key: objectKey, file, contentType: 'audio/mp4' });
+      practice.push({ without: without?.slot ?? null, objectKey, bytes: (await fs.stat(file)).size });
+    }
+
     uploads.push({ key: objectKeys.yaml(slug), file: yamlPath, contentType: 'application/yaml' });
     if (midiFile) uploads.push({ key: objectKeys.midi(slug), file: midiFile, contentType: 'audio/midi' });
 
@@ -203,6 +225,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       online: song.online,
       missing,
       tracks,
+      practice,
     });
 
     const timeline = createTimeline(tempoMap);

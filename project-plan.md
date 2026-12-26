@@ -181,7 +181,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 
 ### Admin (AD)
 
-- **AD-1 (MUST)**: Members: create, edit, deactivate. Fields: name, short name (max 12 characters), color, instrument roles (multi-select from `vocals`, `keys`, `guitar`, `drums`, `bass`, `other`).
+- **AD-1 (MUST)**: Members: create, edit, deactivate. Fields: name, short name (max 12 characters), color, instrument roles (multi-select from `vocals` (lead), `bv1`, `bv2`, `keys`, `guitar`, `drums`, `bass`). A track that nobody plays has the role `none`.
 - **AD-2 (MUST)**: Songs: edit title, artist, key, notes; change setlist order with drag and drop; archive and unarchive.
 - **AD-3 (MUST)**: Tracks of a song: edit display name, role, color, default gain, default pan, and order in the mixer. Show the file size, channels and duration.
 - **AD-4 (MUST)**: Tempo map: show tempos, time signatures, markers and `tempo_offset_sec`. The admin can change the offset in milliseconds and hear the result at once with the click.
@@ -325,7 +325,7 @@ Seven tables hold all server data. Audio, peaks and MIDI files live in R2; the d
 ```sql
 -- Enums
 CREATE TYPE track_slot AS ENUM ('LV','BV1','BV2','KEYS','GTR','DRUMS','BASS','BACKING','SPARE1','SPARE2');
-CREATE TYPE instrument_role AS ENUM ('vocals','keys','guitar','drums','bass','other');
+CREATE TYPE instrument_role AS ENUM ('vocals','bv1','bv2','keys','guitar','drums','bass','none');
 
 CREATE TABLE members (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -764,7 +764,13 @@ The song page is the product; all other screens are simple forms and lists. Desi
 - The right column is the comment panel (CM-9). It collapses to an icon.
 - The playhead is one vertical line over all lanes, drawn on its own canvas layer and moved in `requestAnimationFrame`.
 
-### Song page, phone (< 768 px)
+### Song page, phone: practice player (PH)
+
+- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer: play, position, a button for each section, the comments, and a link to the full mixer (`?mixer=1`). It plays one finished stereo file in an `<audio>` element. A song without phone mixes opens the mixer.
+- **PH-2 (MUST)**: The ingest makes `<slug>/practice/full.m4a` (all stems and the cues) and `no-<stem>.m4a` for each stem except the backing track and the cues, at the levels of the exports, with a limiter at −1 dBFS. They do not use the gains and pans of the admin or of a member.
+- **PH-3 (MUST)**: Versions: full song, without one instrument, only that instrument (its normal M4A). The instrument is the member's own (the version without it is the default); a small menu picks another one. A change of version keeps the position and goes on playing.
+
+### Full mixer on a narrow screen (< 768 px)
 
 - Top: title and member. Under it, a sticky transport bar with play, stop, loop, click, count and position.
 - Body: the timeline with compact rows (name, M, S, waveform). A tap on a track name opens a bottom sheet with the fader, pan and download for that track.
