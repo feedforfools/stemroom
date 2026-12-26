@@ -220,7 +220,7 @@ Decoded audio is 32-bit float. At 44.1 kHz: mono ≈ 10.6 MB per minute, stereo 
 
 - **NFR-1 (MUST)**: Create one `AudioContext` with `sampleRate: 44100` and `latencyHint: "playback"`. Stems are 44.1 kHz, so decode does not resample and does not use extra memory. If the browser refuses the sample rate, fall back to the default rate.
 - **NFR-2 (MUST)**: Memory budget for decoded audio: 1.5 GB on desktop, 600 MB on phones and tablets. Over the budget, `LD-3` and `LD-5` apply. The 600 MB value is an estimate; the team adjusts it after tests on real devices.
-- **NFR-3 (MUST)**: Decode at most 2 files at the same time on phones and tablets, 4 on desktop. This limits memory peaks during load.
+- **NFR-3 (MUST)**: Decode at most 2 files at the same time on phones and tablets, 4 on desktop. This limits memory peaks during load. The 4 parallel downloads (LD-1) do not wait for a decode slot.
 - **NFR-4 (MUST)**: The ingest CLI stores mono sources as mono files. A mono file uses half the memory of a stereo file.
 
 ### Response times

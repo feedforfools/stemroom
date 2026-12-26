@@ -47,7 +47,7 @@ export const en = {
     back: '\u2039 Setlist',
     loadingAudio: (pct: number) => `Loading audio ${pct}%`,
     trackLoading: (name: string) => `${name} loading`,
-    memoryWarning: (mb: number) => `This song needs about ${mb} MB of memory. Your device may run out of memory.`,
+    memoryWarning: (download: string, memory: string) => `Download: ${download}. While open, the song uses about ${memory} of memory, which may be too much for this device.`,
     loadAnyway: 'Load anyway',
     error: 'Could not load the audio.',
     retry: 'Retry',

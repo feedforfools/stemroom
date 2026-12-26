@@ -27,7 +27,7 @@ import { posFromDb } from './taper.ts';
 import { fetchChunks, lossless, MIME, networkSize, saveBlob, toBlob, zipBlob } from './download.ts';
 import type { Chunks, StemFormat } from './download.ts';
 import DownloadProgress from './DownloadProgress.tsx';
-import { downloadName, formatBpm, formatDb, formatPosition, stemFileName } from './format.ts';
+import { downloadName, formatBpm, formatBytes, formatDb, formatPosition, stemFileName } from './format.ts';
 import { shortcutAllowed } from './keys.ts';
 import LoopBars from './LoopBars.tsx';
 import MixDialog from './MixDialog.tsx';
@@ -100,7 +100,7 @@ export default function SongPlayer({
   const [peaks, setPeaks] = useState<Partial<Record<TrackSlot, Int8Array>>>({});
   const [progress, setProgress] = useState<Partial<Record<TrackSlot, number>>>({});
   const [ready, setReady] = useState<Partial<Record<TrackSlot, true>>>({});
-  const [warnMb, setWarnMb] = useState<number | null>(null);
+  const [warnBytes, setWarnBytes] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
@@ -435,7 +435,7 @@ export default function SongPlayer({
       }
       if (!alive) return;
       const bytes = estimateDecodedBytes(input()); // LD-3, NFR-2
-      if (bytes > (isTouch() ? 600e6 : 1.5e9)) setWarnMb(Math.round(bytes / 1e6));
+      if (bytes > (isTouch() ? 600e6 : 1.5e9)) setWarnBytes(bytes);
       else void loadAudio.current();
     })();
 
@@ -642,14 +642,14 @@ export default function SongPlayer({
   const notices = (
     <>
       {!online && <p role="status" className="rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px] text-amber-200">{t.offline}</p>}
-      {warnMb !== null && (
+      {warnBytes !== null && (
         <div role="alert" className="flex items-center gap-3 rounded-md bg-amber-500/15 px-3 py-1.5 text-[13px]">
-          <span className="flex-1">{t.memoryWarning(warnMb)}</span>
+          <span className="flex-1">{t.memoryWarning(formatBytes(manifest.tracks.reduce((n, x) => n + x.bytes, 0)), formatBytes(warnBytes))}</span>
           <button
             type="button"
             className="btn"
             onClick={() => {
-              setWarnMb(null);
+              setWarnBytes(null);
               void loadAudio.current();
             }}
           >

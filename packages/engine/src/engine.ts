@@ -22,6 +22,7 @@ type NavigatorWithAudioSession = Navigator & { audioSession?: { type: string } }
 
 const START_DELAY = 0.05; // EN-4
 const RAMP = 0.01; // EN-2
+const PARALLEL_DOWNLOADS = 4; // LD-1
 
 // Runs fn over items with at most `limit` in flight.
 async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
@@ -30,6 +31,23 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
     while (next < items.length) await fn(items[next++] as T);
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+// Returns a function that starts a job when fewer than `limit` of its jobs run.
+export function limiter(limit: number) {
+  let free = limit;
+  const waiting: (() => void)[] = [];
+  return async <T>(job: () => Promise<T>): Promise<T> => {
+    if (free > 0) free--;
+    else await new Promise<void>((go) => waiting.push(go));
+    try {
+      return await job();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
+  };
 }
 
 class EngineImpl implements Engine {
@@ -136,13 +154,14 @@ class EngineImpl implements Engine {
       }
       const decoded = new Map<string, AudioBuffer>();
       const keep = new Set(input.tracks.map((t) => t.objectKey));
-      await pool(input.tracks, this.opts.maxParallelDecodes ?? 4, async (t) => {
+      const decodeSlot = limiter(this.opts.maxParallelDecodes ?? 4); // NFR-3: downloads do not wait for it
+      await pool(input.tracks, PARALLEL_DOWNLOADS, async (t) => {
         const progress = (loadedBytes: number, fromCache: boolean) =>
           this.emit('loadprogress', { slot: t.slot, loadedBytes, totalBytes: t.bytes, fromCache });
         const { bytes, fromCache } = await loadAudioBytes(t.objectKey, t.url, (n) => progress(n, false), keep);
         progress(bytes.byteLength, fromCache);
-        const buf = await ctx.decodeAudioData(bytes);
-        if (id !== this.loadId) return;
+        const buf = await decodeSlot(async () => (id === this.loadId ? ctx.decodeAudioData(bytes) : null));
+        if (!buf || id !== this.loadId) return;
         decoded.set(t.slot, buf);
         this.emit('trackready', { slot: t.slot });
       });
