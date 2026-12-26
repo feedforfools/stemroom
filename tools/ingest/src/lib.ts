@@ -118,7 +118,7 @@ export const objectKeys = {
   yaml: (slug: string) => `${slug}/song.yaml`,
   midi: (slug: string) => `${slug}/midi/tempo.mid`, // one fixed name, so a renamed file leaves nothing behind
   aac: (slug: string, name: string) => `${slug}/aac/${name}.m4a`,
-  wav: (slug: string, name: string) => `${slug}/wav/${name}.wav`,
+  flac: (slug: string, name: string) => `${slug}/flac/${name}.flac`,
   peaks: (slug: string, name: string) => `${slug}/peaks/${name}.peaks`,
 };
 

@@ -160,9 +160,9 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **DL-2 (MUST)**: "Download my mix" renders the current mix offline (`OfflineAudioContext`) and saves it as a WAV file, 16-bit, 44.1 kHz, stereo. The render uses volume, pan, mute, solo and master exactly as the user hears them.
 - **DL-3 (MUST)**: The mix dialog has two options: "Include click" (default: the current click state) and "Range": whole song or loop region only. The count-in is never in a downloaded mix.
 - **DL-4 (MUST)**: The mix file name is `<Song title> - <Member short name> mix.wav`. The dialog shows render progress and can be cancelled.
-- **DL-5 (SHOULD)**: "All stems" makes a ZIP in the browser (with `fflate`) of all track files, as M4A or WAV.
-- **DL-6 (MUST)**: The song page has one "Download" menu: my mix (DL-2), all stems (DL-5) and each stem, with a choice of M4A or WAV for the stems. The WAV is the source file, byte for byte. It is for downloads only: playback always uses the compressed file.
-- **DL-7 (MUST)**: The setlist has a "Download" menu: all online songs, or one, as M4A or WAV. It makes one ZIP per song, one after the other, because a whole WAV setlist does not fit in browser memory.
+- **DL-5 (SHOULD)**: "All stems" makes a ZIP in the browser (with `fflate`) of all track files, as M4A, WAV or FLAC.
+- **DL-6 (MUST)**: The song page has one "Download" menu: my mix (DL-2), all stems (DL-5) and each stem, with a choice of M4A, WAV or FLAC for the stems. R2 holds the source as FLAC, which loses nothing. For a WAV, the browser converts the FLAC and checks the hash of the samples (tag `PCM_SHA256`), so the audio is exactly that of the source; the download fails if it is not. Both are for downloads only: playback always uses the compressed file.
+- **DL-7 (MUST)**: The setlist has a "Download" menu: all online songs, or one, as M4A, WAV or FLAC. It makes one ZIP per song, one after the other, because a whole WAV setlist does not fit in browser memory.
 
 ### Comments (CM)
 
@@ -190,7 +190,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 
 ## 4. Non-functional requirements
 
-The compressed set needs about 1 to 2 GB of storage; the WAV files need far more. One typical song needs about 450 MB of browser memory when decoded. Memory, not CPU, sets the limits on phones.
+The compressed set needs about 1 to 2 GB of storage; the FLAC files need more. One typical song needs about 450 MB of browser memory when decoded. Memory, not CPU, sets the limits on phones.
 
 ### Size assumptions
 
@@ -206,7 +206,7 @@ The compressed set needs about 1 to 2 GB of storage; the WAV files need far more
 | Worst case, 10 stereo tracks | 10 × 1.92 MB/min | ≈ 62 MB | ≈ 1.6 GB |
 | First load of one song | Download of all its tracks | 37 to 62 MB | Not applicable |
 
-The Cloudflare R2 free tier (10 GB) holds the full set many times. The WAV source files are also in R2, for downloads (DL-6). They are much larger: about 10 MB/min for a stereo 44.1 kHz / 16-bit track and 17 MB/min at 48 kHz / 24-bit, so a full set can pass the free tier (26 songs of 4 minutes with 8 stereo stems: 9 GB at 44.1/16, 14 GB at 48/24).
+The Cloudflare R2 free tier (10 GB) holds the full set many times. The source files are also in R2, for downloads (DL-6), as FLAC: about 37% of the size of the WAV (measured on 3 songs at 48 kHz / 24-bit). 26 songs of 4 minutes with 8 stereo stems need about 14 GB as WAV and 5 GB as FLAC.
 
 ### Memory budget (calculated)
 
@@ -463,11 +463,11 @@ _cues/48 VERSE.m4a
 dream-big/song.yaml
 dream-big/midi/tempo.mid
 dream-big/aac/lv.m4a
-dream-big/wav/lv.wav
+dream-big/flac/lv.flac
 dream-big/peaks/lv.peaks
 ```
 
-- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/wav`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`, `text/plain` (`setlist.txt`).
+- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/flac`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`, `text/plain` (`setlist.txt`).
 - **ST-4 (MUST)**: The web app makes presigned `GET` URLs that expire after 6 hours. R2 presigned URLs work only on the S3 API domain `<ACCOUNT_ID>.r2.cloudflarestorage.com`, not on custom domains. The longest allowed expiry is 7 days.
 - **ST-5 (MUST)**: Bucket CORS rule (the browser calls `fetch()` on the presigned URLs):
 
@@ -509,7 +509,7 @@ For each song folder (one bad song does not stop the others):
 1. Validate `song.yaml` and the file names. Check that `ffmpeg` and `ffprobe` are on the `PATH`.
 2. Probe each WAV. The longest one gives the song length; print a warning for a stem that is more than 50 ms shorter.
 3. Parse the MIDI file into a `TempoMap` (below), get the sections from the cues and render the cues.
-4. Transcode each WAV: detect stereo files with two equal channels (−90 dB) and make them mono, pad with silence to the song length, 44.1 kHz, AAC-LC at 256 kbps stereo or 128 kbps mono. Skip a file in `aac/` that was made from the same WAV.
+4. Transcode each WAV: detect stereo files with two equal channels (−90 dB) and make them mono, pad with silence to the song length, 44.1 kHz, AAC-LC at 256 kbps stereo or 128 kbps mono. Skip a file in `aac/` that was made from the same WAV. Make a FLAC of each WAV as it is (DL-6; 16 or 24 bits, a 32-bit float file becomes 24-bit) and stop if its samples differ from the source.
 5. Compute peaks from the encoded file: 100 min/max pairs per second, `Int8Array`.
 6. Upload the files whose SHA-256 is not the one in R2.
 7. Call `POST /api/admin/import` with the manifest (section 8). The server updates the song in one transaction. The folder decides position, title, artist, key and track names; colors, levels, pans and notes from the admin stay.

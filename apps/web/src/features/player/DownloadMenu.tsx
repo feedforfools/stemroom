@@ -3,15 +3,16 @@
 import { useId, useRef, useState } from 'react';
 import { en } from '@/i18n/en';
 import Icon from '../ui/Icon.tsx';
-import type { StemFormat } from './download.ts';
+import { fileSize, STEM_FORMATS } from './download.ts';
+import type { StemFormat, StemSizes } from './download.ts';
 import { formatBytes } from './format.ts';
 
 const t = en.player;
 const item = 'flex min-h-9 w-full items-center justify-between gap-3 rounded-[3px] px-2 text-left text-[13px] enabled:hover:bg-surface-2 disabled:opacity-40 pointer-coarse:min-h-11';
 
 export type DownloadMenuProps<Id extends string> = {
-  items: { id: Id; name: string; bytes: number; wavBytes: number | null }[]; // the stems of a song, or the songs of the setlist
-  text: { heading: string; all: string; noWav: string; someWav: string };
+  items: ({ id: Id; name: string } & StemSizes)[]; // the stems of a song, or the songs of the setlist
+  text: { heading: string; all: string; noLossless: string; someLossless: string };
   busy: boolean; // one download at a time
   onMix?: () => void; // DL-2
   onPick: (format: StemFormat, id: Id | null) => void; // null = all (DL-5, DL-7)
@@ -23,9 +24,10 @@ export default function DownloadMenu<Id extends string>({ items, text, busy, onM
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [format, setFormat] = useState<StemFormat>('m4a');
-  const sizes = items.map((x) => (format === 'wav' ? x.wavBytes : x.bytes));
+  const sizes = items.map((x) => fileSize(x, format));
   const total = sizes.reduce<number | null>((n, s) => (n === null || s === null ? null : n + s), 0);
-  const withWav = items.filter((x) => x.wavBytes !== null).length;
+  const withFlac = items.filter((x) => x.flacBytes !== null).length;
+  const hint = { m4a: t.m4aHint, wav: t.wavHint, flac: t.flacHint }[format];
   const run = (fn: () => void) => {
     menu.current?.hidePopover();
     fn();
@@ -68,16 +70,16 @@ export default function DownloadMenu<Id extends string>({ items, text, busy, onM
           <div className="flex items-center justify-between gap-2 px-2">
             <div className="label">{text.heading}</div>
             <div className="flex rounded-[3px] border border-line-strong p-0.5">
-              {(['m4a', 'wav'] as const).map((f) => (
+              {STEM_FORMATS.map((f) => (
                 <label key={f} className="flex h-6 cursor-pointer items-center rounded-[2px] px-2.5 font-mono text-xs text-fg-muted has-checked:bg-surface-3 has-checked:text-fg has-disabled:cursor-default has-disabled:opacity-40 has-focus-visible:outline-2 has-focus-visible:outline-accent pointer-coarse:h-10 pointer-coarse:px-4">
-                  <input type="radio" name={id} className="sr-only" checked={format === f} disabled={f === 'wav' && withWav === 0} onChange={() => setFormat(f)} />
+                  <input type="radio" name={id} className="sr-only" checked={format === f} disabled={f !== 'm4a' && withFlac === 0} onChange={() => setFormat(f)} />
                   {f.toUpperCase()}
                 </label>
               ))}
             </div>
           </div>
           <p className="px-2 pt-1 pb-1.5 text-xs text-fg-muted">
-            {withWav === 0 ? text.noWav : format === 'm4a' ? t.m4aHint : withWav < items.length ? text.someWav : t.wavHint}
+            {withFlac === 0 ? text.noLossless : format !== 'm4a' && withFlac < items.length ? text.someLossless : hint}
           </p>
         </fieldset>
         <button type="button" className={`${item} font-semibold`} disabled={busy || total === null} onClick={() => run(() => onPick(format, null))}>

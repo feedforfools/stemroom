@@ -24,7 +24,7 @@ import ChannelStrip from './ChannelStrip.tsx';
 import { VFader } from './Controls.tsx';
 import Icon from '../ui/Icon.tsx';
 import { posFromDb } from './taper.ts';
-import { fetchChunks, saveBlob, toBlob, zipBlob } from './download.ts';
+import { fetchChunks, lossless, MIME, networkSize, saveBlob, toBlob, zipBlob } from './download.ts';
 import type { Chunks, StemFormat } from './download.ts';
 import DownloadProgress from './DownloadProgress.tsx';
 import { downloadName, formatBpm, formatDb, formatPosition, stemFileName } from './format.ts';
@@ -126,7 +126,7 @@ export default function SongPlayer({
   const visibleThreads = useMemo(() => filterThreads(threads, filter, memberId), [threads, filter, memberId]);
   const openCount = useMemo(() => threads.filter((th) => !th.resolvedAt).length, [threads]);
 
-  const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string>, wav: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.wavUrl])) as Record<string, string | null> });
+  const urls = useRef({ expiresAt: manifest.urlsExpireAt, audio: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.audioUrl])) as Record<string, string>, flac: Object.fromEntries(manifest.tracks.map((x) => [x.slot, x.flacUrl])) as Record<string, string | null> });
   const loadAudio = useRef<() => Promise<void>>(async () => {});
   // API-3: new signed URLs when the current ones expire within 10 minutes
   const refreshUrls = useCallback(async () => {
@@ -134,7 +134,7 @@ export default function SongPlayer({
     const res = await fetch(`/api/songs/${slug}/urls`, { method: 'POST' });
     if (res.ok) {
       const fresh = (await res.json()) as SignedUrls;
-      urls.current = { expiresAt: fresh.expiresAt, audio: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.audioUrl])), wav: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.wavUrl])) };
+      urls.current = { expiresAt: fresh.expiresAt, audio: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.audioUrl])), flac: Object.fromEntries(fresh.tracks.map((x) => [x.slot, x.flacUrl])) };
     }
   }, [slug]);
   const saveTimer = useRef<number | undefined>(undefined);
@@ -312,7 +312,7 @@ export default function SongPlayer({
   const downloadStems = useCallback(
     async (format: StemFormat, slot: TrackSlot | null) => {
       const picked = slot ? manifest.tracks.filter((x) => x.slot === slot) : manifest.tracks;
-      const total = picked.reduce((n, x) => n + ((format === 'wav' ? x.wavBytes : x.bytes) ?? 0), 0);
+      const total = picked.reduce((n, x) => n + networkSize(x, format), 0);
       const ac = new AbortController();
       downloadAbort.current = ac;
       setDownloadFailed(false);
@@ -329,17 +329,15 @@ export default function SongPlayer({
           yield new Uint8Array(bytes);
           return;
         }
-        const url = urls.current.wav[x.slot];
-        if (!url) throw new Error(`no WAV for ${x.slot}`);
-        for await (const chunk of fetchChunks(url, ac.signal)) {
-          count(chunk.length);
-          yield chunk;
-        }
+        const url = urls.current.flac[x.slot];
+        if (!url) throw new Error(`no FLAC for ${x.slot}`);
+        yield* lossless(fetchChunks(url, ac.signal, count), format);
+        ac.signal.throwIfAborted();
       };
       try {
         if (slot) {
           const x = picked[0]!;
-          saveBlob(await toBlob(read(x), format === 'wav' ? 'audio/wav' : 'audio/mp4'), `${downloadName(manifest.title, x.displayName)}.${format}`);
+          saveBlob(await toBlob(read(x), MIME[format]), `${downloadName(manifest.title, x.displayName)}.${format}`);
         } else {
           const files = picked.map((x, i) => ({ name: stemFileName(i, x.displayName, format), chunks: read(x) }));
           saveBlob(await zipBlob(files), `${downloadName(manifest.title, t.stemsZip(format.toUpperCase()))}.zip`);
@@ -739,8 +737,8 @@ export default function SongPlayer({
         onToggleMixer={() => setMixerOpen((v) => !v)}
         onToggleComments={() => (desktop ? setCollapsed(!collapsed) : setCommentsOpen(true))}
         downloads={{
-          items: manifest.tracks.map((x) => ({ id: x.slot, name: x.displayName, bytes: x.bytes, wavBytes: x.wavBytes })),
-          text: { heading: t.stems, all: t.allStems, noWav: t.noWav, someWav: t.someWav },
+          items: manifest.tracks.map((x) => ({ id: x.slot, name: x.displayName, bytes: x.bytes, flacBytes: x.flacBytes, wavBytes: x.wavBytes })),
+          text: { heading: t.stems, all: t.allStems, noLossless: t.noLossless, someLossless: t.someLossless },
           busy: downloadPct !== null,
           onMix: () => setMixOpen(true),
           onPick: (format, slot) => void downloadStems(format, slot),

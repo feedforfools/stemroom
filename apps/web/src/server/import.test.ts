@@ -62,15 +62,15 @@ describe('API-4 import', () => {
     expect((await trackRows(songId)).map((t) => t.slot)).toEqual(['LV']);
   });
 
-  it('DL-6: a re-import adds the WAV, and one without a WAV removes it', async () => {
+  it('DL-6: a re-import adds the FLAC, and one without a FLAC removes it', async () => {
     const { songId } = await importSong(db, testManifest('dream', ['LV']));
-    expect((await trackRows(songId))[0]).toMatchObject({ wav_key: null, wav_bytes: null });
+    expect((await trackRows(songId))[0]).toMatchObject({ flac_key: null, flac_bytes: null, wav_bytes: null });
     const m = testManifest('dream', ['LV']);
-    Object.assign(m.tracks[0]!, { wavKey: 'songs/dream/wav/LV-a.wav', wavBytes: 5000 });
+    Object.assign(m.tracks[0]!, { flacKey: 'dream/flac/lv.flac', flacBytes: 2000, wavBytes: 5000 });
     await importSong(db, m);
-    expect((await trackRows(songId))[0]).toMatchObject({ wav_key: 'songs/dream/wav/LV-a.wav', wav_bytes: 5000 });
+    expect((await trackRows(songId))[0]).toMatchObject({ flac_key: 'dream/flac/lv.flac', flac_bytes: 2000, wav_bytes: 5000 });
     await importSong(db, testManifest('dream', ['LV']));
-    expect((await trackRows(songId))[0]).toMatchObject({ wav_key: null, wav_bytes: null });
+    expect((await trackRows(songId))[0]).toMatchObject({ flac_key: null, flac_bytes: null, wav_bytes: null });
   });
 
   it('SL-4: offline, then switched on with a stem missing, then complete', async () => {

@@ -8,13 +8,13 @@ const openMenu = async (page: Page) => {
   return page.getByRole('group', { name: 'Download', exact: true });
 };
 
-test('flow 9b: stems download as M4A or WAV, one or all', async ({ page }) => {
+test('flow 9b: stems download as M4A, WAV or FLAC, one or all', async ({ page }) => {
   await signInAs(page, await createMember('Stems'));
   await openSong(page);
   await waitReady(page);
-  const save = async (name: RegExp, wav: boolean) => {
+  const save = async (name: RegExp, format: 'M4A' | 'WAV' | 'FLAC') => {
     const menu = await openMenu(page);
-    await menu.getByText(wav ? 'WAV' : 'M4A', { exact: true }).last().click();
+    await menu.getByText(format, { exact: true }).last().click();
     const download = page.waitForEvent('download', { timeout: 60_000 });
     await menu.getByRole('button', { name }).click();
     await expect(menu).toBeHidden();
@@ -23,15 +23,20 @@ test('flow 9b: stems download as M4A or WAV, one or all', async ({ page }) => {
   };
   const source = (slot: string) => readFileSync(new URL(`../fixtures/out/fixture-song/${slot}.wav`, import.meta.url));
 
-  const one = await save(/^Lead vocal/, true);
+  const one = await save(/^Lead vocal/, 'WAV');
   expect(one.name).toBe(`${SONG_TITLE} - Lead vocal.wav`);
-  expect(one.bytes.equals(source('LV'))).toBe(true); // the source file, byte for byte
+  expect(one.bytes.equals(source('LV'))).toBe(true); // made from the FLAC, and still the source file byte for byte
 
-  const wavs = await save(/^All stems/, true);
+  const wavs = await save(/^All stems/, 'WAV');
   expect(wavs.name).toBe(`${SONG_TITLE} - stems (WAV).zip`);
   for (const slot of ['LV', 'KEYS', 'BASS', 'DRUMS']) expect(wavs.bytes.includes(source(slot))).toBe(true); // stored, not compressed
 
-  const m4as = await save(/^All stems/, false);
+  const flac = await save(/^Lead vocal/, 'FLAC');
+  expect(flac.name).toBe(`${SONG_TITLE} - Lead vocal.flac`);
+  expect(flac.bytes.toString('latin1', 0, 4)).toBe('fLaC');
+  expect(flac.bytes.length).toBeLessThan(one.bytes.length);
+
+  const m4as = await save(/^All stems/, 'M4A');
   expect(m4as.name).toBe(`${SONG_TITLE} - stems (M4A).zip`);
   expect(m4as.bytes.length).toBeLessThan(wavs.bytes.length / 3);
 });

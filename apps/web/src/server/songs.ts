@@ -33,6 +33,7 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
       songId: tracks.song_id,
       count: sql<number>`count(*)::int`,
       bytes: sql<number>`sum(${tracks.bytes})::float8`,
+      flacBytes: sql<number | null>`case when bool_and(${tracks.flac_bytes} is not null) then sum(${tracks.flac_bytes})::float8 end`,
       wavBytes: sql<number | null>`case when bool_and(${tracks.wav_bytes} is not null) then sum(${tracks.wav_bytes})::float8 end`,
     })
     .from(tracks)
@@ -52,6 +53,7 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
     status: songStatus(s, filesOf.get(s.id)?.count ?? 0),
     missing: s.missing,
     bytes: filesOf.get(s.id)?.bytes ?? 0,
+    flacBytes: filesOf.get(s.id)?.flacBytes ?? null,
     wavBytes: filesOf.get(s.id)?.wavBytes ?? null,
   }));
 }
@@ -83,7 +85,8 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
         ...trackDto(t),
         audioUrl: await signGet(t.object_key),
         peaksUrl: await signGet(t.peaks_key),
-        wavUrl: t.wav_key && (await signGet(t.wav_key)),
+        flacUrl: t.flac_key && (await signGet(t.flac_key)),
+        flacBytes: t.flac_bytes,
         wavBytes: t.wav_bytes,
       })),
     ),

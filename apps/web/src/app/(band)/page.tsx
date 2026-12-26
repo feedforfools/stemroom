@@ -27,7 +27,7 @@ export default async function Home() {
       {songs.length === 0 ? <p className="empty">{t.empty}</p> : (
         <>
           {ready.length > 0 && (
-            <SetlistDownload songs={ready.map(({ slug, title, setlistPosition, bytes, wavBytes }) => ({ slug, title, setlistPosition, bytes, wavBytes }))} />
+            <SetlistDownload songs={ready.map(({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }) => ({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }))} />
           )}
           <div className="set-row label" aria-hidden>
             <span>#</span><span>{t.song}</span><span className="max-sm:hidden">{en.admin.song.artist}</span>

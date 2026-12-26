@@ -6,7 +6,8 @@ import { midiToTempoMap } from '@stemroom/tempo';
 import { writeMidi } from 'midi-file';
 import { afterAll, describe, expect, it } from 'vitest';
 import { runIngest, songFolders } from './cli.ts';
-import { decodeF32 } from './ffmpeg.ts';
+import { decodeF32, probe, toFlac } from './ffmpeg.ts';
+import { sha256 } from './lib.ts';
 
 const setlist = new URL('../../../fixtures/out/setlist', import.meta.url).pathname;
 const song = (name: string) => path.join(setlist, name);
@@ -57,9 +58,21 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     const files: Record<string, string> = { LV: 'lv', KEYS: 'keys', BASS: 'bass', DRUMS: 'drums' };
     for (const t of manifest.tracks) {
       const file = files[t.slot];
-      expect([t.objectKey, t.wavKey, t.peaksKey]).toEqual([`fixture-song/aac/${file}.m4a`, `fixture-song/wav/${file}.wav`, `fixture-song/peaks/${file}.peaks`]);
+      expect([t.objectKey, t.flacKey, t.peaksKey]).toEqual([`fixture-song/aac/${file}.m4a`, `fixture-song/flac/${file}.flac`, `fixture-song/peaks/${file}.peaks`]);
       expect(t.wavBytes).toBe(readFileSync(path.join(song('Fixture Song'), 'wav', `${file}.wav`)).byteLength);
     }
+  });
+
+  it('DL-6: the FLAC holds the samples of the source, 24-bit included, and is the same on every run', async () => {
+    const [src, a, b] = ['deep.wav', 'a.flac', 'b.flac'].map((f) => path.join(tmp, f)) as [string, string, string];
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=0.5:r=48000:seed=1', '-ac', '2', '-c:a', 'pcm_s24le', src]);
+    const size = await toFlac(src, a, await probe(src));
+    await toFlac(src, b, await probe(src));
+    const samples = (f: string) => execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 's24le', '-']);
+    expect(samples(a).equals(samples(src))).toBe(true);
+    expect(size).toBe(44 + 24000 * 6);
+    expect(readFileSync(a).equals(readFileSync(b))).toBe(true); // so an unchanged file is not uploaded again
+    expect(readFileSync(a).includes(`PCM_SHA256=${sha256(samples(src))}`)).toBe(true);
   });
 
   it('SL-4: lists what is missing', async () => {

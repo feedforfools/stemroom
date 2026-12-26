@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap } from '@stemroom/shared';
 import { createTimeline, midiInfo, midiToTempoMap } from '@stemroom/tempo';
 import { parse as parseYaml } from 'yaml';
-import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, probe, transcode, writeMonoWav } from './ffmpeg.ts';
+import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, probe, toFlac, transcode, writeMonoWav } from './ffmpeg.ts';
 import { assignSlots, computePeaks, formatIssues, mixCues, nameKey, objectKeys, parseSetlist, sectionsFromCues, SETLIST_FILE, sha256, songSlug, SongYaml } from './lib.ts';
 import { makeClient, put, remoteHash } from './r2.ts';
 
@@ -136,7 +136,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     }
     missing.unshift(...stems.filter((s) => !wavs.has(nameKey(s.name))).map((s) => s.displayName)); // SL-4
 
-    const rows: string[][] = [['stem', 'channels', 'aac', 'wav', 'duration']];
+    const rows: string[][] = [['stem', 'channels', 'aac', 'flac', 'duration']];
     const uploads: Upload[] = [];
     const tracks: ImportManifest['tracks'] = [];
     const aacDir = opts.dryRun ? path.join(tmp, 'aac') : path.join(folder, 'aac');
@@ -152,8 +152,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       if (p.channels > 2) throw new Error(`${name}.wav: ${p.channels} channels, only mono and stereo are supported`);
       // 4. transcode, unless aac/ already holds this exact WAV at this length and quality
       const m4a = path.join(aacDir, `${name}.m4a`);
-      const wavBytes = await fs.readFile(src);
-      const stamp = `${sha256(wavBytes)} ${longestSec} ${BITRATE[1]} ${BITRATE[2]}`;
+      const stamp = `${sha256(await fs.readFile(src))} ${longestSec} ${BITRATE[1]} ${BITRATE[2]}`;
       const made = existsSync(m4a) ? await probe(m4a).catch(() => null) : null; // null: a half-written file
       let channels: 1 | 2;
       if (made?.comment === stamp) channels = made.channels as 1 | 2;
@@ -168,19 +167,23 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       const m4aBytes = await fs.readFile(m4a);
       const objectKey = objectKeys.aac(slug, name);
       const peaksKey = objectKeys.peaks(slug, name);
-      const wavKey = objectKeys.wav(slug, name); // DL-6: the source file as it is, for downloads only
+      // DL-6: the source without loss, for downloads only
+      const flac = path.join(tmp, `${slot}.flac`);
+      const wavBytes = await toFlac(src, flac, p);
+      const flacBytes = (await fs.stat(flac)).size;
+      const flacKey = objectKeys.flac(slug, name);
       uploads.push(
         { key: objectKey, file: m4a, contentType: 'audio/mp4' },
         { key: peaksKey, file: peaksFile, contentType: 'application/octet-stream' },
-        { key: wavKey, file: src, contentType: 'audio/wav' },
+        { key: flacKey, file: flac, contentType: 'audio/flac' },
       );
       tracks.push({
-        slot, displayName, role: SLOT_ROLES[slot], objectKey, peaksKey, wavKey, wavBytes: wavBytes.byteLength,
+        slot, displayName, role: SLOT_ROLES[slot], objectKey, peaksKey, flacKey, flacBytes, wavBytes,
         contentHash: sha256(m4aBytes), bytes: m4aBytes.byteLength, channels, sampleRate: 44100, durationSec: longestSec,
       });
       rows.push([
         name, `${p.channels} -> ${channels}`, `${(m4aBytes.byteLength / 1e6).toFixed(1)} MB`,
-        `${(wavBytes.byteLength / 1e6).toFixed(1)} MB`, `${longestSec.toFixed(2)} s`,
+        `${(flacBytes / 1e6).toFixed(1)} MB`, `${longestSec.toFixed(2)} s`,
       ]);
     }
 

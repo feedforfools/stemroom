@@ -81,7 +81,7 @@ One WAV per stem, with these names:
 
 The `stems` list takes the names of either column; the files always have the short names. You can add two names of your own per song (for example Percussion). All WAVs start at the same point as the MIDI.
 
-You do not make compressed files: the command makes AAC (256 kbps stereo, 128 kbps mono) from the WAVs.
+You do not make compressed files: the command makes AAC (256 kbps stereo, 128 kbps mono) from the WAVs, to play, and FLAC without any loss, to download. The app gives the FLAC as it is or turns it back into a WAV. Your WAVs stay on your computer only.
 
 ## MIDI
 

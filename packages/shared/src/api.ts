@@ -52,7 +52,8 @@ export const SongListItem = z.object({
   status: SongStatus,
   missing: z.array(z.string()), // names of stems and files that song.yaml or the MIDI expects
   bytes: z.number().int(), // all stems, compressed
-  wavBytes: z.number().int().nullable(), // null = a stem has no WAV
+  flacBytes: z.number().int().nullable(), // null = a stem has no lossless file
+  wavBytes: z.number().int().nullable(),
 });
 export type SongListItem = z.infer<typeof SongListItem>;
 
@@ -88,8 +89,9 @@ export const SongManifest = z.object({
       objectKey: z.string(), // Cache Storage key (LD-6): the R2 key plus the content hash
       audioUrl: z.string(), // presigned, expires at urlsExpireAt
       peaksUrl: z.string(),
-      wavUrl: z.string().nullable(), // DL-6: the source WAV, for downloads only; null = not uploaded
-      wavBytes: z.number().int().nullable(),
+      flacUrl: z.string().nullable(), // DL-6: the source without loss, for downloads only; null = not uploaded
+      flacBytes: z.number().int().nullable(),
+      wavBytes: z.number().int().nullable(), // size of the WAV that the browser makes from it
     }),
   ),
   urlsExpireAt: iso,
@@ -142,7 +144,8 @@ export const ImportManifest = z.object({
       channels: z.union([z.literal(1), z.literal(2)]),
       sampleRate: z.number().int(),
       durationSec: z.number(),
-      wavKey: z.string().optional(), // DL-6: the source file, when it is a WAV
+      flacKey: z.string().optional(), // DL-6: the source without loss
+      flacBytes: z.number().int().optional(),
       wavBytes: z.number().int().optional(),
     }),
   ),
@@ -196,7 +199,7 @@ export const TrackPatch = z.object({
 export type TrackPatch = z.infer<typeof TrackPatch>;
 
 export const SignedUrls = z.object({
-  tracks: z.array(z.object({ slot: TrackSlot, audioUrl: z.string(), peaksUrl: z.string(), wavUrl: z.string().nullable() })),
+  tracks: z.array(z.object({ slot: TrackSlot, audioUrl: z.string(), peaksUrl: z.string(), flacUrl: z.string().nullable() })),
   expiresAt: iso,
 });
 export type SignedUrls = z.infer<typeof SignedUrls>;

@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SongListItem, SongManifest } from '@stemroom/shared';
 import { en } from '@/i18n/en';
-import { fetchChunks, saveBlob, zipBlob } from '../player/download.ts';
+import { fetchChunks, lossless, networkSize, saveBlob, zipBlob } from '../player/download.ts';
 import type { Chunks, StemFormat } from '../player/download.ts';
 import DownloadMenu from '../player/DownloadMenu.tsx';
 import DownloadProgress from '../player/DownloadProgress.tsx';
 import { downloadName, stemFileName } from '../player/format.ts';
 
 const t = en.setlist;
-type Song = Pick<SongListItem, 'slug' | 'title' | 'setlistPosition' | 'bytes' | 'wavBytes'>;
+type Song = Pick<SongListItem, 'slug' | 'title' | 'setlistPosition' | 'bytes' | 'flacBytes' | 'wavBytes'>;
 
 // DL-7: one ZIP per song, one after the other. A WAV setlist is several GB: too much for one ZIP in browser memory.
 export default function SetlistDownload({ songs }: { songs: Song[] }) {
@@ -21,7 +21,7 @@ export default function SetlistDownload({ songs }: { songs: Song[] }) {
 
   async function download(format: StemFormat, slug: string | null) {
     const picked = slug ? songs.filter((s) => s.slug === slug) : songs;
-    const total = picked.reduce((n, s) => n + ((format === 'wav' ? s.wavBytes : s.bytes) ?? 0), 0);
+    const total = picked.reduce((n, s) => n + networkSize(s, format), 0);
     const ac = new AbortController();
     abort.current = ac;
     setFailed(false);
@@ -33,16 +33,19 @@ export default function SetlistDownload({ songs }: { songs: Song[] }) {
         const res = await fetch(`/api/songs/${s.slug}`, { signal: ac.signal }); // fresh signed URLs for each song
         if (!res.ok) throw new Error(`song ${s.slug}: ${res.status}`);
         const { tracks } = (await res.json()) as SongManifest;
-        const read = async function* (url: string | null): Chunks {
-          if (!url) throw new Error(`no WAV in ${s.slug}`);
-          for await (const chunk of fetchChunks(url, ac.signal)) {
-            done += chunk.length;
-            progress();
-            yield chunk;
-          }
+        const count = (n: number) => {
+          done += n;
+          progress();
+        };
+        const read = async function* (x: SongManifest['tracks'][number]): Chunks {
+          const url = format === 'm4a' ? x.audioUrl : x.flacUrl;
+          if (!url) throw new Error(`no FLAC in ${s.slug}`);
+          const chunks = fetchChunks(url, ac.signal, count);
+          yield* format === 'm4a' ? chunks : lossless(chunks, format);
+          ac.signal.throwIfAborted();
         };
         const zip = await zipBlob(
-          tracks.map((x, i) => ({ name: stemFileName(i, x.displayName, format), chunks: read(format === 'wav' ? x.wavUrl : x.audioUrl) })),
+          tracks.map((x, i) => ({ name: stemFileName(i, x.displayName, format), chunks: read(x) })),
         );
         ac.signal.throwIfAborted();
         saveBlob(zip, `${downloadName(`${String(s.setlistPosition).padStart(2, '0')} ${s.title}`, en.player.stemsZip(format.toUpperCase()))}.zip`);
@@ -60,8 +63,8 @@ export default function SetlistDownload({ songs }: { songs: Song[] }) {
         <DownloadProgress text={t.downloading(run?.title ?? '', run?.pct ?? 0)} pct={run?.pct ?? null} failed={failed} onCancel={() => abort.current?.abort()} />
       </div>
       <DownloadMenu
-        items={songs.map((s) => ({ id: s.slug, name: s.title, bytes: s.bytes, wavBytes: s.wavBytes }))}
-        text={{ heading: t.downloadHeading, all: t.downloadAll(songs.length), noWav: t.noWav, someWav: t.someWav }}
+        items={songs.map((s) => ({ id: s.slug, name: s.title, bytes: s.bytes, flacBytes: s.flacBytes, wavBytes: s.wavBytes }))}
+        text={{ heading: t.downloadHeading, all: t.downloadAll(songs.length), noLossless: t.noLossless, someLossless: t.someLossless }}
         busy={run !== null}
         onPick={(format, slug) => void download(format, slug)}
       />

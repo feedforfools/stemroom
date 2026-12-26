@@ -24,9 +24,9 @@ test('SL-4: a song that is offline or has a file missing says so and does not op
   await expect(page.getByRole('heading', { name: 'Setlist' })).toBeVisible();
 });
 
-test('DL-7: the setlist downloads as one ZIP per online song, M4A or WAV', async ({ page }) => {
+test('DL-7: the setlist downloads as one ZIP per online song, M4A, WAV or FLAC', async ({ page }) => {
   const sizes: number[] = [];
-  for (const format of ['M4A', 'WAV']) {
+  for (const format of ['M4A', 'WAV', 'FLAC']) {
     await page.getByRole('button', { name: 'Download', exact: true }).click();
     const menu = page.getByRole('group', { name: 'Download', exact: true });
     await menu.getByText(format, { exact: true }).click();
@@ -40,4 +40,5 @@ test('DL-7: the setlist downloads as one ZIP per online song, M4A or WAV', async
     sizes.push(zip.length);
   }
   expect(sizes[0]!).toBeLessThan(sizes[1]! / 2);
+  expect(sizes[2]!).toBeLessThan(sizes[1]!);
 });
