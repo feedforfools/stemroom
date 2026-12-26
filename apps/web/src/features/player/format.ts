@@ -21,6 +21,12 @@ export function formatPosition(sec: number): string {
   return `${pad(Math.floor(t / 60))}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 }
 
+// TR-3: a whole tempo as it is, any other with 3 decimals. MIDI stores whole microseconds per beat, so 98 BPM arrives as 97.99996.
+export function formatBpm(bpm: number): string {
+  const s = bpm.toFixed(3);
+  return s.endsWith('.000') ? s.slice(0, -4) : s;
+}
+
 export const formatDb = (db: number | null): string =>
   db === null ? '−∞' : `${db > 0 ? '+' : ''}${db.toFixed(1)}`;
 

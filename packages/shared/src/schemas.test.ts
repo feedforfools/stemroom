@@ -79,7 +79,7 @@ describe('defaultMix (MIX-7)', () => {
     expect(m.tracks.BASS?.mute).toBe(true);
     expect(m.tracks.LV).toEqual({ gainDb: -2, pan: 0.25, mute: false, solo: false });
     expect(m.tracks.DRUMS?.mute).toBe(false);
-    expect(m.count).toMatchObject({ enabled: true, bars: 1 });
+    expect(m.count).toMatchObject({ enabled: false, bars: 1 });
     expect(m.click.mute).toBe(false);
   });
 });

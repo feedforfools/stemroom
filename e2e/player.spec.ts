@@ -65,7 +65,6 @@ test('flow 3: play, pause, seek, stop move the position as expected', async ({ p
   const pause = page.getByRole('button', { name: 'Pause', exact: true });
 
   await play.click();
-  await expect.poll(() => engineState(page)).toMatch(/^(counting|playing)$/); // the count-in is on by default
   await expect.poll(() => engineState(page), { timeout: 15_000 }).toBe('playing');
   await expect.poll(() => position(page), { timeout: 15_000 }).toBeGreaterThan(1);
   await expect(pause).toBeVisible();
@@ -205,8 +204,10 @@ test('the toolbar and compact mixer share guide settings without adding guide la
   await expect(page.locator('.daw-channel')).toHaveCount(4);
   const click = page.getByRole('button', { name: 'Click', exact: true });
   const count = page.getByRole('button', { name: 'Count-in', exact: true });
+  await expect(count).toHaveAttribute('aria-pressed', 'false'); // MIX-7: off by default
   await count.click();
-  await expect(count).toHaveAttribute('aria-pressed', 'false');
+  await expect(count).toHaveAttribute('aria-pressed', 'true');
+  await count.click();
   await click.click();
   await withMixer(page, async (panel) => {
     const guides = panel.getByRole('group', { name: 'Click and count-in' });

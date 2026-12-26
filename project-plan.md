@@ -116,7 +116,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **MIX-4 (MUST)**: A master fader controls the total output (−60 dB to +6 dB).
 - **MIX-5 (MUST)**: A change of volume, pan, mute or solo is audible within 50 ms. The engine ramps gain over about 10 ms, so a change makes no click or pop.
 - **MIX-6 (MUST)**: The app saves the mix of the current member for the current song to the server, 1 second after the last change. When the member opens the song again, the app restores that mix.
-- **MIX-7 (MUST)**: Default mix, for a member with no saved mix: all tracks at their default gain and pan from the admin. Tracks whose `role` is in the member's `roles` are muted (the bass player hears no bass stem). Click on, count-in on with 1 bar.
+- **MIX-7 (MUST)**: Default mix, for a member with no saved mix: all tracks at their default gain and pan from the admin. Tracks whose `role` is in the member's `roles` are muted (the bass player hears no bass stem). Click on, count-in off (1 bar when it is switched on).
 - **MIX-8 (MUST)**: A "Reset mix" button sets the default mix of MIX-7.
 - **MIX-9 (MUST)**: Double-click (or long-press on touch) on a fader or knob sets it to its default value.
 - **MIX-10 (SHOULD)**: Each track shows a level meter (peak, updated with `requestAnimationFrame`).
@@ -125,7 +125,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 
 - **TR-1 (MUST)**: Play, pause, and stop (stop = pause and go to the start, or to the loop start when the loop is on).
 - **TR-2 (MUST)**: A click on the timeline ruler or on a waveform moves the playhead to that time (seek). Seek works during playback and during pause.
-- **TR-3 (MUST)**: The position shows as `mm:ss.s` and as `bar.beat`. The tempo (BPM) and time signature at the playhead show next to it.
+- **TR-3 (MUST)**: The position shows as `mm:ss.s` and as `bar.beat`. The tempo (BPM; with 3 decimals when it is not a whole number) and time signature at the playhead show next to it.
 - **TR-4 (MUST)**: Keyboard shortcuts on desktop: `Space` play/pause, `Enter` stop, `L` loop on/off, `C` click on/off, `←`/`→` previous/next bar, `Home` start. Shortcuts are off while a text field has focus. `Space` is play/pause also when a button or another control has focus (`Enter` presses that button); only an open dialog or menu keeps its own keys.
 - **TR-5 (MUST)**: If the song has sections (ST-9, for example "Verse 1"), they show on the ruler. A click on a marker moves the playhead to it.
 - **TR-6 (MUST)**: All tracks start at the same audio-clock time with the same offset. Drift between tracks is 0 samples.

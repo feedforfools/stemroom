@@ -28,7 +28,7 @@ export const MixStateV1 = z.object({
 });
 export type MixStateV1 = z.infer<typeof MixStateV1>;
 
-// MIX-7: the member's own instrument is muted; click on, count-in on with 1 bar.
+// MIX-7: the member's own instrument is muted; click on, count-in off (1 bar when switched on).
 export function defaultMix(
   tracks: { slot: TrackSlot; role: InstrumentRole; defaultGainDb: number; defaultPan: number }[],
   memberRoles: InstrumentRole[],
@@ -43,6 +43,6 @@ export function defaultMix(
       ]),
     ),
     click: { gainDb: 0, pan: 0, mute: false, accentsOnly: false },
-    count: { enabled: true, bars: 1, gainDb: 0, pan: 0, mute: false },
+    count: { enabled: false, bars: 1, gainDb: 0, pan: 0, mute: false },
   };
 }

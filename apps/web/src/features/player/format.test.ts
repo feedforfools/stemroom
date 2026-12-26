@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { downloadName } from './format.ts';
+import { downloadName, formatBpm } from './format.ts';
 
 describe('downloadName', () => {
   it('DL-1: <Song title> - <Track name>', () => {
@@ -12,4 +12,8 @@ describe('downloadName', () => {
     expect(downloadName(' AC/DC: Live? ', 'Bass\u0007"1"')).toBe('AC-DC- Live- - Bass--1-');
     expect(downloadName('a\\b*c<d>e|f')).toBe('a-b-c-d-e-f');
   });
+});
+
+it('formatBpm: 3 decimals only when the tempo is not whole', () => {
+  expect([120, 60e6 / 612245, 92.5, 85.374, 60e6 / 702576].map(formatBpm)).toEqual(['120', '98', '92.500', '85.374', '85.400']);
 });

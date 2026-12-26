@@ -27,7 +27,7 @@ import { posFromDb } from './taper.ts';
 import { fetchChunks, saveBlob, toBlob, zipBlob } from './download.ts';
 import type { Chunks, StemFormat } from './download.ts';
 import DownloadProgress from './DownloadProgress.tsx';
-import { downloadName, formatDb, formatPosition, stemFileName } from './format.ts';
+import { downloadName, formatBpm, formatDb, formatPosition, stemFileName } from './format.ts';
 import { shortcutAllowed } from './keys.ts';
 import LoopBars from './LoopBars.tsx';
 import MixDialog from './MixDialog.tsx';
@@ -484,7 +484,7 @@ export default function SongPlayer({
       const lcd: Record<string, string> = {
         time: formatPosition(pos),
         bar: `${String(bb.bar).padStart(2, '0')}.${bb.beat}`,
-        tempo: String(Math.round(m.bpm * 10) / 10),
+        tempo: formatBpm(m.bpm),
         sig: `${m.num}/${m.den}`,
         section: section?.name ?? t.wholeSong,
         range: section?.bars ?? en.appName,
