@@ -114,7 +114,7 @@ export default function PhonePlayer({
     setPlaying(true);
     const s = engine.getState();
     if (s === 'ready' || s === 'paused') engine.seek(l.pos);
-    // While the audio at the playhead loads, this only unlocks the sound: iOS allows it only inside a tap. The frame loop starts it.
+    // While the song loads, this only unlocks the sound: iOS allows it only inside a tap. The frame loop starts it.
     l.starting = true;
     void engine.play().finally(() => (l.starting = false));
   }, [engine]);
@@ -161,7 +161,7 @@ export default function PhonePlayer({
         const l = live.current;
         const held = l.drag?.moved || l.vel !== 0;
         if (s === 'playing' && (held || !l.playing)) engine.pause(); // changed while it was starting
-        else if (s === 'paused' && !held && engine.isLoaded(l.pos, 0.1)) {
+        else if (s === 'paused' && !held) {
           l.playing = false; // the end, or a phone call
           setPlaying(false);
         }
@@ -387,13 +387,9 @@ export default function PhonePlayer({
         } else {
           const s = engine.getState();
           if (s === 'playing') l.pos = engine.getPosition();
-          const here = (s === 'ready' || s === 'paused' || s === 'playing') && engine.isLoaded(l.pos, s === 'playing' ? 0.1 : 5);
-          setWaiting(l.playing && !here);
-          if (s === 'playing' && !here) engine.pause(); // `playing` stays, so it goes on when the audio is there
-          else if (l.playing && s !== 'playing') {
-            engine.seek(l.pos); // loads from here first
-            if (here && !l.starting) start();
-          }
+          setWaiting(l.playing && (s === 'idle' || s === 'loading' || engine.isWaiting()));
+          if (s === 'loading') engine.seek(l.pos); // loads from here first
+          else if (l.playing && !l.starting && (s === 'ready' || s === 'paused')) start();
         }
       }
       const gains = balanceGains(l.balance);

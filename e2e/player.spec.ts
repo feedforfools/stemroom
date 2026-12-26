@@ -223,3 +223,33 @@ test('the toolbar and compact mixer share guide settings without adding guide la
   await expect(click).toHaveAttribute('aria-pressed', 'true');
   await expect(count).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('EN-21: the mixer plays while the rest still loads, and holds at a place that is not there yet', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can slow the network down');
+  await signInAs(page, await createMember('Slow mixer'));
+  const cdp = await page.context().newCDPSession(page);
+  await openSong(page);
+  await waitReady(page);
+  await expect(page.getByRole('progressbar', { name: /^Loading audio/ })).toBeHidden();
+  await page.waitForTimeout(300); // the last files go to the cache
+  await page.evaluate(() => caches.delete('stemroom-audio-v1'));
+  await cdp.send('Network.clearBrowserCache');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 50, downloadThroughput: 150_000, uploadThroughput: 150_000 });
+  await page.reload();
+  await waitReady(page);
+  const loaded = () => page.evaluate(() => window.__stemroom!.isLoaded(0, 1e6));
+  const waiting = () => page.evaluate(() => window.__stemroom!.isWaiting());
+  expect(await loaded()).toBe(false);
+  await expect(page.getByRole('progressbar', { name: /^Loading audio/ })).toBeVisible();
+
+  await page.keyboard.press('Space');
+  await expect.poll(() => position(page)).toBeGreaterThan(0.3);
+  await page.evaluate(() => window.__stemroom!.seek(24));
+  expect(await waiting()).toBe(true);
+  expect(await position(page)).toBe(24);
+  await expect.poll(waiting, { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => position(page)).toBeGreaterThan(24.2);
+  expect(await engineState(page)).toBe('playing');
+  await expect.poll(loaded, { timeout: 30_000 }).toBe(true);
+  await expect(page.getByRole('progressbar', { name: /^Loading audio/ })).toBeHidden();
+});

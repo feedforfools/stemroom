@@ -81,7 +81,8 @@ test('EN-21: the song starts while it still downloads, and a jump waits for its 
   const jumped = Number(await tape.getAttribute('aria-valuenow'));
   await expect(page.getByText('Loading…')).toBeVisible();
   await expect(button(page, 'Pause')).toBeVisible();
-  await expect.poll(() => engineState(page), { timeout: 60_000 }).toBe('playing');
+  await expect(page.getByText('Loading…')).toBeHidden({ timeout: 60_000 });
+  expect(await engineState(page)).toBe('playing');
   expect(await position(page)).toBeGreaterThanOrEqual(jumped - 1);
   await expect.poll(() => sounding(page)).toEqual(['BACKING', 'KEYS']);
 });

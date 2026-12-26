@@ -40,26 +40,45 @@ function writeIndex(index: Index) {
 // `data` holds the first `loaded` bytes; the rest is still zero.
 type OnProgress = (loaded: number, data: Uint8Array<ArrayBuffer>) => void;
 
-async function fetchBytes(url: string, onProgress: OnProgress): Promise<ArrayBuffer> {
-  const name = new URL(url, location.href).pathname.split('/').pop();
-  const res = await fetch(url);
-  mark(`${name} answers, ${res.headers.get('content-length')} bytes`);
-  if (!res.ok || !res.body) throw new Error(`fetch ${url} failed: ${res.status}`);
-  const reader = res.body.getReader();
-  let data = new Uint8Array(Number(res.headers.get('content-length')) || 1 << 20);
+// Runs a job when it is its turn; see `limiter`.
+export type InTurn = <T>(job: () => Promise<T>) => Promise<T>;
+const FIRST = 512 * 1024; // more than the first 10 s, with the index of the file
+const ROUND = 2 * 1024 * 1024;
+
+// With `inTurn` the file comes in parts, one per turn, so that many files start at once and grow together.
+export async function fetchBytes(url: string, onProgress: OnProgress, inTurn?: InTurn): Promise<ArrayBuffer> {
+  const name = new URL(url).pathname.split('/').pop();
+  let data = new Uint8Array(0);
   let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (loaded < 350_000 && loaded + value.length >= 350_000) mark(`${name} 350 KB`);
-    if (loaded + value.length > data.length) {
-      const bigger = new Uint8Array(Math.max(data.length * 2, loaded + value.length));
-      bigger.set(data);
-      data = bigger;
+  const grow = (to: number) => {
+    if (to <= data.length) return;
+    const bigger = new Uint8Array(to);
+    bigger.set(data.subarray(0, loaded));
+    data = bigger;
+  };
+  const read = async (bytes?: number): Promise<number> => {
+    const res = await fetch(url, bytes ? { headers: { Range: `bytes=${loaded}-${loaded + bytes - 1}` } } : undefined);
+    if (bytes && res.status === 416) return res.status; // the file ended exactly there
+    if (!res.ok || !res.body) throw new Error(`fetch ${url} failed: ${res.status}`);
+    if (res.status === 200) loaded = 0; // the whole file, asked for or not
+    if (loaded === 0) mark(`${name} answers, ${res.headers.get('content-length')} bytes`);
+    grow(loaded + (Number(res.headers.get('content-length')) || 1 << 20));
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return res.status;
+      if (loaded + value.length > data.length) grow(Math.max(data.length * 2, loaded + value.length));
+      data.set(value, loaded);
+      loaded += value.length;
+      onProgress(loaded, data);
     }
-    data.set(value, loaded);
-    loaded += value.length;
-    onProgress(loaded, data);
+  };
+  if (!inTurn) await read();
+  else {
+    for (let size = FIRST; ; size = ROUND) {
+      const end = loaded + size;
+      if ((await inTurn(() => read(size))) !== 206 || loaded < end) break;
+    }
   }
   mark(`${name} all here`);
   return loaded === data.length ? data.buffer : data.slice(0, loaded).buffer;
@@ -71,8 +90,9 @@ export async function loadAudioBytes(
   url: string,
   onProgress: OnProgress,
   keep: Set<string> = new Set([objectKey]),
+  inTurn?: InTurn,
 ): Promise<{ bytes: ArrayBuffer; fromCache: boolean }> {
-  if (typeof caches === 'undefined') return { bytes: await fetchBytes(url, onProgress), fromCache: false };
+  if (typeof caches === 'undefined') return { bytes: await fetchBytes(url, onProgress, inTurn), fromCache: false };
   const cache = await caches.open(CACHE_NAME);
   const key = `/__audio/${objectKey}`;
   const hit = await cache.match(key);
@@ -86,7 +106,7 @@ export async function loadAudioBytes(
     writeIndex(index);
     return { bytes, fromCache: true };
   }
-  const bytes = await fetchBytes(url, onProgress);
+  const bytes = await fetchBytes(url, onProgress, inTurn);
   try {
     await cache.put(
       key,

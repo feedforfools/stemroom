@@ -340,6 +340,7 @@ export default function SongPlayer({
         durationSec: x.durationSec,
         bytes: x.bytes,
       })),
+      inPieces: true,
     });
 
     loadAudio.current = async () => {
@@ -549,7 +550,8 @@ export default function SongPlayer({
   const totalBytes = manifest.tracks.reduce((n, x) => n + x.bytes, 0);
   const loadedBytes = manifest.tracks.reduce((n, x) => n + (ready[x.slot] ? x.bytes : ((progress[x.slot] ?? 0) / 100) * x.bytes), 0);
   const totalPct = totalBytes > 0 ? Math.floor((loadedBytes / totalBytes) * 100) : 0;
-  const loading = engineState === 'loading';
+  // EN-21: the song may already play while the rest of it loads
+  const loading = engineState !== 'idle' && engineState !== 'error' && manifest.tracks.some((x) => !ready[x.slot]);
   const setMeter = useCallback((id: ChannelId, el: HTMLDivElement) => {
     (meters.current[id] ??= new Set()).add(el);
     return () => {

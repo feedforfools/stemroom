@@ -4,6 +4,7 @@ import type { TempoTimeline } from '@stemroom/tempo';
 import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput, MasterAnalysis } from './index.ts';
 import { cutFrames, decoderShift, FRAME, readIndex } from './aac.ts';
 import { loadAudioBytes } from './cache.ts';
+import type { InTurn } from './cache.ts';
 import { mark } from './marks.ts';
 import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure.ts';
 
@@ -40,7 +41,7 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
 }
 
 // Returns a function that starts a job when fewer than `limit` of its jobs run.
-export function limiter(limit: number) {
+export function limiter(limit: number): InTurn {
   let free = limit;
   const waiting: (() => void)[] = [];
   return async <T>(job: () => Promise<T>): Promise<T> => {
@@ -65,6 +66,9 @@ class EngineImpl implements Engine {
   private loadId = 0;
 
   private chans = new Map<ChannelId, Chan>();
+  private waiting = false; // EN-21: playing, but held at `offset` until the audio is there
+  private watcher: ReturnType<typeof setInterval> | undefined;
+  private complete: Promise<unknown> = Promise.resolve();
   private missing = new Map<ChannelId, (sec: number) => boolean>(); // EN-21: only while a track fills
   private durationSec = 0;
   private tempoMap: LoadInput['tempoMap'] | null = null;
@@ -226,7 +230,13 @@ class EngineImpl implements Engine {
     });
     const shift = decoderShift(ctx).catch(() => null);
     void shift.then((n) => mark(`decoder shift ${n}`));
-    const all = Promise.all(input.tracks.map((t) => this.fill(t, id, keep, shift, () => canStart())));
+    // Browsers open only six connections to the storage, so more files than that must take turns to all start early.
+    const inTurn = input.tracks.length > PARALLEL_DOWNLOADS ? limiter(PARALLEL_DOWNLOADS) : undefined;
+    const all = Promise.all(input.tracks.map((t) => this.fill(t, id, keep, shift, inTurn, () => canStart())));
+    this.complete = all;
+    clearInterval(this.watcher);
+    this.watcher = setInterval(() => this.watch(), 100);
+    if (this.countOpts.enabled) void this.loadCountVoices().then((v) => (this.countVoices ??= v));
     await Promise.race([all, enough]);
     if (id !== this.loadId) return;
     this.setState('ready');
@@ -238,7 +248,7 @@ class EngineImpl implements Engine {
     });
   }
 
-  private async fill(t: LoadInput['tracks'][number], id: number, keep: Set<string>, decoderShift: Promise<number | null>, onPiece: () => void) {
+  private async fill(t: LoadInput['tracks'][number], id: number, keep: Set<string>, decoderShift: Promise<number | null>, inTurn: InTurn | undefined, onPiece: () => void) {
     const ctx = this.getCtx();
     const target = this.chans.get(t.slot)?.buffer as AudioBuffer;
     // samples [cut, end) of `piece` go to the sample `from` of the song
@@ -266,6 +276,7 @@ class EngineImpl implements Engine {
         wake();
       },
       keep,
+      inTurn,
     ).then(({ bytes }) => void (whole = bytes));
 
     download.catch(() => {}); // awaited below, maybe only after a piece
@@ -320,6 +331,28 @@ class EngineImpl implements Engine {
     onPiece();
     this.emit('trackready', { slot: t.slot });
     await download;
+  }
+
+  // Holds the song when the playhead reaches audio that is not there yet, and goes on when it is.
+  private watch() {
+    if (this.state === 'playing') {
+      if (this.waiting) {
+        if (this.isLoaded(this.offset, START_AHEAD)) {
+          this.waiting = false;
+          this.startSongSources(this.now() + START_DELAY, this.offset);
+        }
+      } else if (!this.isLoaded(this.positionNoLatency(), 0.3)) {
+        const pos = Math.min(this.durationSec, this.positionNoLatency());
+        this.stopSources();
+        this.offset = pos;
+        this.waiting = true;
+      }
+    }
+    if (this.missing.size === 0 && !this.waiting) clearInterval(this.watcher);
+  }
+
+  isWaiting() {
+    return this.waiting;
   }
 
   isLoaded(sec: number, aheadSec: number): boolean {
@@ -388,6 +421,9 @@ class EngineImpl implements Engine {
     }
     this.chans.clear();
     this.missing.clear();
+    clearInterval(this.watcher);
+    this.waiting = false;
+    this.complete = Promise.resolve();
     this.timeline = null;
     this.tempoMap = null;
     this.offset = 0;
@@ -485,11 +521,16 @@ class EngineImpl implements Engine {
     await ctx.resume(); // also while the song loads: iOS unlocks the sound only inside a tap
     if (this.state !== 'ready' && this.state !== 'paused') return;
     mark('sound unlocked');
-    if (!this.isLoaded(this.offset, START_AHEAD)) return; // EN-21
 
     let position = this.offset >= this.durationSec ? 0 : this.offset;
     const loop = this.activeLoop();
     if (loop && (position < loop.startSec || position >= loop.endSec)) position = loop.startSec;
+    if (!this.isLoaded(position, START_AHEAD)) {
+      this.offset = position;
+      this.waiting = true;
+      this.setState('playing');
+      return;
+    }
 
     const t0 = ctx.currentTime + START_DELAY;
     if (this.countOpts.enabled && this.timeline) {
@@ -516,19 +557,20 @@ class EngineImpl implements Engine {
   }
 
   getPosition(): number {
-    if (!this.running() || !this.ctx) return this.offset;
+    if (!this.running() || !this.ctx || this.waiting) return this.offset;
     const latency = this.ctx.outputLatency || 0;
     return Math.min(this.durationSec, Math.max(0, this.rawPositionAt(this.ctx.currentTime) - latency));
   }
 
   private positionNoLatency() {
-    return this.running() && this.ctx ? this.rawPositionAt(this.ctx.currentTime) : this.offset;
+    return this.running() && this.ctx && !this.waiting ? this.rawPositionAt(this.ctx.currentTime) : this.offset;
   }
 
   pause(): void {
     if (!this.running()) return;
     const pos = Math.min(this.durationSec, this.positionNoLatency());
     this.stopSources();
+    this.waiting = false;
     this.offset = pos;
     this.setState('paused');
   }
@@ -546,13 +588,16 @@ class EngineImpl implements Engine {
       return;
     }
     this.stopSources();
-    this.startSongSources(this.now() + START_DELAY, to);
+    this.offset = to;
+    this.waiting = !this.isLoaded(to, START_AHEAD);
+    if (!this.waiting) this.startSongSources(this.now() + START_DELAY, to);
     this.setState('playing');
   }
 
   // EN-7, EN-8: rebase instead of restart. `p` is the position under the OLD loop settings,
   // i.e. where the running sources really are; it must be read before the loop state changes.
   private currentRaw(): number | null {
+    if (this.waiting) return this.offset;
     return this.state === 'playing' && this.ctx ? this.rawPositionAt(this.ctx.currentTime) : null;
   }
 
@@ -635,7 +680,7 @@ class EngineImpl implements Engine {
     const click = this.chans.get('CLICK');
     if (!click || !this.timeline || !this.ctx) return;
     click.buffer = this.renderClickBuffer();
-    if (!this.running()) return;
+    if (!this.running() || this.waiting) return;
     // EN-13: replace only the click source
     this.stopSource(click.source);
     if (this.state === 'playing') {
@@ -677,6 +722,8 @@ class EngineImpl implements Engine {
     const { signal, onProgress } = o;
     const abortError = () => new DOMException('Aborted', 'AbortError');
     if (signal?.aborted) throw abortError();
+    // EN-21: a file with all the audio, also when the song still loads
+    await Promise.race([this.complete, new Promise((_, reject) => signal?.addEventListener('abort', () => reject(abortError()), { once: true }))]);
 
     const start = Math.min(this.durationSec, Math.max(0, o.range?.startSec ?? 0));
     const end = Math.min(this.durationSec, Math.max(start, o.range?.endSec ?? this.durationSec));

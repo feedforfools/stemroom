@@ -31,6 +31,7 @@ export interface Engine {
   getPosition(): number; // song seconds
   getState(): EngineState;
   isLoaded(sec: number, aheadSec: number): boolean; // EN-21
+  isWaiting(): boolean; // EN-21: 'playing', but the audio at the playhead is not there yet
   setLoop(region: { startSec: number; endSec: number } | null): void;
   setLoopEnabled(on: boolean): void;
   setChannel(id: ChannelId, p: Partial<ChannelParams>): void;
