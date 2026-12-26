@@ -1,5 +1,5 @@
 import { asc } from 'drizzle-orm';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { songProblem } from '@/features/player/format';
@@ -13,7 +13,7 @@ import { getManifest } from '@/server/songs';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SongPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ phone?: string }> }) {
+export default async function SongPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mixer?: string }> }) {
   const { slug } = await params;
   const jar = await cookies();
   const [manifest, member, all, admin] = await Promise.all([
@@ -41,8 +41,10 @@ export default async function SongPage({ params, searchParams }: { params: Promi
     );
   }
   const band = all.map((m) => ({ id: m.id, name: m.name, shortName: m.short_name, color: m.color, isActive: m.is_active }));
-  // PH-1: only with ?phone=1 while its design is open; then phones get it, from their user agent.
-  if ((await searchParams).phone && manifest.practice.length > 0) {
+  // PH-1: phones, not tablets. From the user agent, so the server sends the right page and a rotation does not change it.
+  const phone = /iPhone|Android.+Mobile/.test((await headers()).get('user-agent') ?? '');
+  const playable = manifest.practice.some((m) => manifest.tracks.some((x) => x.slot === m.without));
+  if (phone && playable && !(await searchParams).mixer) {
     return <PhonePlayer manifest={manifest} memberRoles={member.roles} members={band} memberId={member.id} isAdmin={!!admin} />;
   }
   return (

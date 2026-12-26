@@ -14,6 +14,9 @@ export const memberDto = (m: typeof members.$inferSelect): Member => ({
   isActive: m.is_active,
 });
 
+// R2 names are fixed, so the hash marks the version (LD-6)
+export const cacheKey = (key: string, hash: string) => `${key}@${hash.slice(0, 16)}`;
+
 export const trackDto = (t: typeof tracks.$inferSelect) => ({
   id: t.id,
   slot: t.slot,
@@ -28,7 +31,7 @@ export const trackDto = (t: typeof tracks.$inferSelect) => ({
   durationSec: t.duration_sec,
   bytes: t.bytes,
   contentHash: t.content_hash,
-  objectKey: `${t.object_key}@${t.content_hash.slice(0, 16)}`, // R2 names are fixed, so the hash marks the version (LD-6)
+  objectKey: cacheKey(t.object_key, t.content_hash),
 });
 
 // SL-4

@@ -194,19 +194,19 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     // PH-2: the phone mixes, unless practice/ already holds the mix of these exact WAVs
     const practice: ImportManifest['practice'] = [];
     const practiceDir = opts.dryRun ? path.join(tmp, 'practice') : path.join(folder, 'practice');
-    const versions = [null, ...mixed.filter((s) => !NOT_A_PART.includes(s.slot))];
-    for (const without of versions) {
-      const srcs = mixed.filter((s) => s !== without);
-      if (!srcs.some((s) => s.slot !== 'CUES')) continue;
+    for (const part of mixed.filter((s) => !NOT_A_PART.includes(s.slot))) {
+      const srcs = mixed.filter((s) => s !== part && s.slot !== 'CUES');
+      if (!srcs.length) continue;
       await fs.mkdir(practiceDir, { recursive: true });
-      const name = without ? `no-${without.name}` : 'full';
+      const name = `no-${part.name}`;
       const file = path.join(practiceDir, `${name}.m4a`);
       const stamp = sha256(Buffer.from(`1 ${longestSec} ${BITRATE[2]} ${srcs.map((s) => s.hash).join(' ')}`));
       const made = existsSync(file) ? await probe(file).catch(() => null) : null;
       if (made?.comment !== stamp) await mixDown(srcs, file, longestSec, stamp);
+      const bytes = await fs.readFile(file);
       const objectKey = objectKeys.practice(slug, name);
       uploads.push({ key: objectKey, file, contentType: 'audio/mp4' });
-      practice.push({ without: without?.slot ?? null, objectKey, bytes: (await fs.stat(file)).size });
+      practice.push({ without: part.slot, objectKey, contentHash: sha256(bytes), bytes: bytes.byteLength });
     }
 
     uploads.push({ key: objectKeys.yaml(slug), file: yamlPath, contentType: 'application/yaml' });

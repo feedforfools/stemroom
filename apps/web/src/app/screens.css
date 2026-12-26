@@ -153,12 +153,18 @@ a.set-row, .set-row[data-closed] { min-height: 74px; padding-block: 14px; font-s
   .admin-song .btn-ghost { font-size: 12px; padding-inline: 4px; }
 }
 @media (max-width: 639px) {
-  .set-row { grid-template-columns: 20px minmax(0, 1fr) 10px 12% 44px 30px; gap: 7px; }
-  .set-row strong { font-size: 17px; }
-  a.set-row, .set-row[data-closed] { font-size: 13px; }
-  .set-stats div { padding-left: 12px; }
-  .set-stats div + div { margin-left: 12px; }
-  .set-stats .label { font-size: 10px; white-space: nowrap; }
+  .setlist { display: flex; flex-direction: column; padding-block: 24px 48px; }
+  .setlist .page-heading { margin-bottom: 22px; }
+  .set-stats, .set-row { display: none; }
+  .set-download { order: 1; margin: 32px 0 0; }
+  .phone-group { padding-bottom: 10px; border-bottom: 1px solid var(--line-strong); font-size: 15px; font-weight: 650; }
+  .phone-group::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: var(--play); vertical-align: 1px; }
+  .phone-group[data-closed] { color: var(--fg-muted); }
+  .phone-group[data-closed]::before { border: 1.5px solid var(--fg-subtle); background: none; }
+  .phone-song { display: flex; align-items: center; gap: 12px; min-height: 68px; padding-block: 11px; border-bottom: 1px solid var(--line); }
+  .phone-song:active { background: var(--surface); }
+  .phone-song strong { display: block; font-size: 19px; font-weight: 650; letter-spacing: -.025em; line-height: 1.25; overflow-wrap: anywhere; }
+  .phone-later { padding-block: 9px; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--fg-muted); }
   .page-heading .page-title { font-size: clamp(32px, 10.4vw, 46px); }
 }
 

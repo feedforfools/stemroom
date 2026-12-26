@@ -331,11 +331,11 @@ class EngineImpl implements Engine {
   }
 
   async play(): Promise<void> {
-    if (this.state !== 'ready' && this.state !== 'paused') return;
+    if (this.state === 'idle' || this.running()) return;
     const ctx = this.getCtx();
     const nav = navigator as NavigatorWithAudioSession;
     if (nav.audioSession) nav.audioSession.type = 'playback'; // EN-10
-    await ctx.resume();
+    await ctx.resume(); // also while the song loads: iOS unlocks the sound only inside a tap
     if (this.state !== 'ready' && this.state !== 'paused') return;
 
     let position = this.offset >= this.durationSec ? 0 : this.offset;

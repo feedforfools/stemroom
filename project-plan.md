@@ -98,6 +98,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **SL-2 (MUST)**: A click on a row opens `/songs/[slug]`.
 - **SL-3 (SHOULD)**: A row shows a dot when the song has comments that the current member has not seen (see `member_song_visits`).
 - **SL-4 (MUST)**: Each row shows a status. **Online**: complete and switched on; only these songs open. **Offline**: not switched on yet; the row lists what it waits for. **Error**: switched on, but a listed file is missing; the row lists it. The address of a song that is not online shows the same message in place of the player.
+- **SL-5 (MUST)**: On a phone (< 640 px) the list has two groups, each in setlist order: "Ready to play" with the online songs, then "Not ready yet" with the others, smaller and with what they wait for (nothing when no stem is there yet). The download is below the list.
 
 ### Loading (LD)
 
@@ -766,11 +767,10 @@ The song page is the product; all other screens are simple forms and lists. Desi
 
 ### Song page, phone: practice player (PH)
 
-The design is open: the page shows only with `?phone=1`, and phones still get the mixer.
-
-- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer: play, position, a button for each section, the comments, and a link to the full mixer. It plays one finished stereo file in an `<audio>` element. A song without phone mixes opens the mixer.
-- **PH-2 (MUST)**: The ingest makes `<slug>/practice/full.m4a` (all stems and the cues) and `no-<stem>.m4a` for each stem except the backing track and the cues, at the levels of the exports, with a limiter at −1 dBFS. They do not use the gains and pans of the admin or of a member.
-- **PH-3 (MUST)**: Versions: full song, without one instrument, only that instrument (its normal M4A). The instrument is the member's own (the version without it is the default); a small menu picks another one. A change of version keeps the position and goes on playing.
+- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer. Two waveforms, the band and one part, move sideways under a fixed playhead in the centre; a drag moves through the song. Above them: the name of the current section and the bars until the next one. Below them: a map of the song (a tap goes to a section), previous and next section, repeat this section, play, and a new comment at the playhead. A comment shows on the tape for a moment when the playhead passes it. `?mixer=1` opens the full mixer, and so does a song without phone mixes. The screen stays on while the song plays.
+- **PH-2 (MUST)**: The ingest makes `<slug>/practice/no-<stem>.m4a` for each stem except the backing track and the cues: all the other stems without the cues, at the levels of the exports, with a limiter at −1 dBFS. They do not use the gains and pans of the admin or of a member. The player loads this mix, the stem and the cues in the audio engine, so they stay in sync.
+- **PH-3 (MUST)**: One slider goes from only the band, over the whole song (the default), to only the part. The part is the member's own; a tap on its name picks another one, and the song goes on from the same place.
+- **PH-4 (MUST)**: Click and cues each have a button and are off by default. The cues button shows only when the song has cues.
 
 ### Full mixer on a narrow screen (< 768 px)
 

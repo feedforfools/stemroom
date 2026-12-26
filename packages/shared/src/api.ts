@@ -57,10 +57,11 @@ export const SongListItem = z.object({
 });
 export type SongListItem = z.infer<typeof SongListItem>;
 
-/** PH-2: the whole song in one stereo file, without one stem or complete (null). For the phone player. */
-const PracticeMix = z.object({ without: TrackSlot.nullable(), objectKey: z.string(), bytes: z.number().int() });
+/** PH-2: the whole band in one stereo file, without one stem and without the cues. For the phone player. */
+const PracticeMix = z.object({ without: TrackSlot, objectKey: z.string(), contentHash: z.string(), bytes: z.number().int() });
 export type PracticeMix = z.infer<typeof PracticeMix>;
-const PracticeLink = z.object({ without: TrackSlot.nullable(), url: z.string() });
+const PracticeLink = z.object({ without: TrackSlot, url: z.string(), bytes: z.number().int(), objectKey: z.string() }); // objectKey: as in the tracks
+export type PracticeLink = z.infer<typeof PracticeLink>;
 
 export const SongManifest = z.object({
   id: z.uuid(),

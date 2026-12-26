@@ -63,20 +63,18 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     }
   });
 
-  it('PH-2: one mix of all stems, and one without each part', async () => {
+  it('PH-2: one mix of the band without each part', async () => {
     const { manifest, summary } = await runIngest(song('Fixture Song'), { dryRun: true, keepTemp: true });
     const kept = /temp dir kept: (.+)$/m.exec(summary)![1]!;
-    expect(manifest.practice!.map((m) => [m.without, m.objectKey])).toEqual([
-      [null, 'fixture-song/practice/full.m4a'],
-      ...[['LV', 'lv'], ['KEYS', 'keys'], ['BASS', 'bass'], ['DRUMS', 'drums']].map(([slot, name]) => [slot, `fixture-song/practice/no-${name}.m4a`]),
-    ]);
-    const [full, rest, keys] = await Promise.all(
-      [path.join(kept, 'practice/full.m4a'), path.join(kept, 'practice/no-keys.m4a'), path.join(song('Fixture Song'), 'wav/keys.wav')].map((f) => decodeF32(f, 2)),
+    expect(manifest.practice!.map((m) => [m.without, m.objectKey])).toEqual(
+      [['LV', 'lv'], ['KEYS', 'keys'], ['BASS', 'bass'], ['DRUMS', 'drums']].map(([slot, name]) => [slot, `fixture-song/practice/no-${name}.m4a`]),
     );
+    const wav = (name: string) => decodeF32(path.join(song('Fixture Song'), 'wav', `${name}.wav`), 2);
+    const [mix, keys, bass, drums, lv] = await Promise.all([decodeF32(path.join(kept, 'practice/no-keys.m4a'), 2), wav('keys'), wav('bass'), wav('drums'), decodeF32(path.join(song('Fixture Song'), 'wav/lv.wav'), 1)]);
     rmSync(kept, { recursive: true, force: true });
     const rms = (at: (i: number) => number) => Math.sqrt(Array.from({ length: 44100 * 20 }, (_, i) => at(i) ** 2).reduce((a, b) => a + b, 0) / (44100 * 20));
-    // full mix - mix without the keys = the keys, except for what AAC loses
-    expect(rms((i) => full![i]! - rest![i]! - keys![i]!)).toBeLessThan(0.2 * rms((i) => keys![i]!));
+    // the other three, the mono one as a centred channel; the rest is what AAC loses
+    expect(rms((i) => mix![i]! - bass![i]! - drums![i]! - 0.7071 * lv![i >> 1]!)).toBeLessThan(0.2 * rms((i) => keys![i]!));
   });
 
   it('DL-6: the FLAC holds the samples of the source, 24-bit included, and is the same on every run', async () => {
@@ -134,6 +132,7 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     expect(manifest.missing).toEqual(['cue sample 40']);
     expect(manifest.tempoMap.markers).toEqual([{ tick: 0, name: 'INTRO' }, { tick: 20 * 96, name: 'VERSE' }]);
     expect(manifest.tracks.map((t) => [t.slot, t.displayName])).toEqual([['BASS', 'Bass'], ['CUES', 'Cues']]);
+    expect(manifest.practice).toEqual([]); // the cues alone are no band
     const loud = (sec: number) => audio.subarray(Math.round(sec * 44100), Math.round((sec + 0.1) * 44100)).some((v) => Math.abs(v) > 0.05);
     expect([9.45, 9.6, 9.9, 10.45, 10.6, 11].map(loud)).toEqual([false, true, false, false, true, false]);
 

@@ -71,7 +71,7 @@ export async function signInAsAdmin(page: Page): Promise<void> {
 
 // ---- song page and engine ----
 
-type Hook = { getState(): string; getPosition(): number };
+type Hook = { getState(): string; getPosition(): number; getLevels(): Record<string, number> };
 declare global {
   interface Window {
     __stemroom?: Hook;
@@ -89,6 +89,8 @@ export async function openSong(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('link', { name: new RegExp(SONG_TITLE) }).click();
   await expect(page).toHaveURL(`/songs/${SONG_SLUG}`);
+  // Phones get the practice player (practice.spec.ts); the other specs test the mixer.
+  if (isPhone(page)) await page.goto(`/songs/${SONG_SLUG}?mixer=1`);
 }
 
 // ---- timeline geometry ----

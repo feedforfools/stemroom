@@ -58,7 +58,7 @@ export default function SetlistDownload({ songs }: { songs: Song[] }) {
   }
 
   return (
-    <div className="mb-4 flex items-center gap-3">
+    <div className="set-download mb-4 flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <DownloadProgress text={t.downloading(run?.title ?? '', run?.pct ?? 0)} pct={run?.pct ?? null} failed={failed} onCancel={() => abort.current?.abort()} />
       </div>

@@ -16,6 +16,12 @@ const PATHS = {
       <path d="M19 6v12l-9.5-6z" />
     </g>
   ),
+  skip: (
+    <g fill="currentColor" stroke="none">
+      <path d="M5 6v12l10-6z" />
+      <rect x="16.9" y="6" width="2.6" height="12" rx="1" />
+    </g>
+  ),
   cycle: <path d="M4 12a6 6 0 0 1 6-6h8m-3-3 3 3-3 3M20 12a6 6 0 0 1-6 6H6m3 3-3-3 3-3" />,
   metronome: (
     <g>

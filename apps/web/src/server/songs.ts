@@ -2,7 +2,7 @@ import type { PracticeMix, SongListItem, SongManifest } from '@stemroom/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { getDb } from './db/index.ts';
 import { comments, member_song_visits, songs, tracks } from './db/schema.ts';
-import { songStatus, trackDto } from './dto.ts';
+import { cacheKey, songStatus, trackDto } from './dto.ts';
 import { signGet, URL_TTL_SEC } from './r2.ts';
 
 export async function listSongs(memberId: string | null): Promise<SongListItem[]> {
@@ -58,7 +58,11 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
   }));
 }
 
-export const signPractice = (mixes: PracticeMix[]) => Promise.all(mixes.map(async (m) => ({ without: m.without, url: await signGet(m.objectKey) })));
+// ponytail: mixes from before the hash (with the cues in them) are skipped; drop the filter when no song has them
+export const signPractice = (mixes: PracticeMix[]) =>
+  Promise.all(
+    mixes.filter((m) => m.contentHash).map(async (m) => ({ without: m.without, bytes: m.bytes, objectKey: cacheKey(m.objectKey, m.contentHash), url: await signGet(m.objectKey) })),
+  );
 
 export async function getManifest(slug: string): Promise<SongManifest | null> {
   const db = getDb();
