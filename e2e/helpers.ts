@@ -89,8 +89,6 @@ export async function openSong(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByRole('link', { name: new RegExp(SONG_TITLE) }).click();
   await expect(page).toHaveURL(`/songs/${SONG_SLUG}`);
-  // Phones get the practice player (practice.spec.ts); the other specs test the mixer.
-  if (isPhone(page)) await page.getByRole('link', { name: 'Open the full mixer' }).click();
 }
 
 // ---- timeline geometry ----

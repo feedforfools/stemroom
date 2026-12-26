@@ -10,7 +10,7 @@ const audio = (page: Page) => page.locator('audio').evaluate((a: HTMLAudioElemen
 
 test('PH: a phone plays the song without the own part, switches version in place and jumps to sections', async ({ page }) => {
   await signInAs(page, await createMember('Phone bass', ['bass']));
-  await page.goto(`/songs/${SONG_SLUG}`);
+  await page.goto(`/songs/${SONG_SLUG}?phone=1`);
   await expect(page.getByRole('button', { name: 'Without Bass' })).toHaveAttribute('aria-pressed', 'true');
   expect((await audio(page)).file).toBe('practice/no-bass.m4a');
 
@@ -43,7 +43,7 @@ test('PH: a phone plays the song without the own part, switches version in place
 
 test('PH: comments work on the phone page, and the full mixer is one tap away', async ({ page }) => {
   await signInAs(page, await createMember('Phone'));
-  await page.goto(`/songs/${SONG_SLUG}`);
+  await page.goto(`/songs/${SONG_SLUG}?phone=1`);
   await expect(page.getByRole('button', { name: 'Full song' })).toHaveAttribute('aria-pressed', 'true'); // no own part
   await page.getByRole('button', { name: '+ New comment' }).click();
   const text = `From the phone ${Date.now()}`;

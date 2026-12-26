@@ -766,7 +766,9 @@ The song page is the product; all other screens are simple forms and lists. Desi
 
 ### Song page, phone: practice player (PH)
 
-- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer: play, position, a button for each section, the comments, and a link to the full mixer (`?mixer=1`). It plays one finished stereo file in an `<audio>` element. A song without phone mixes opens the mixer.
+The design is open: the page shows only with `?phone=1`, and phones still get the mixer.
+
+- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer: play, position, a button for each section, the comments, and a link to the full mixer. It plays one finished stereo file in an `<audio>` element. A song without phone mixes opens the mixer.
 - **PH-2 (MUST)**: The ingest makes `<slug>/practice/full.m4a` (all stems and the cues) and `no-<stem>.m4a` for each stem except the backing track and the cues, at the levels of the exports, with a limiter at −1 dBFS. They do not use the gains and pans of the admin or of a member.
 - **PH-3 (MUST)**: Versions: full song, without one instrument, only that instrument (its normal M4A). The instrument is the member's own (the version without it is the default); a small menu picks another one. A change of version keeps the position and goes on playing.
 

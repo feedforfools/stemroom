@@ -174,7 +174,7 @@ export default function PhonePlayer({
           </div>
         </section>
 
-        <a href="?mixer=1" className="self-center py-3 text-[13px] text-fg-muted underline underline-offset-4">{t.openMixer}</a>
+        <a href="?" className="self-center py-3 text-[13px] text-fg-muted underline underline-offset-4">{t.openMixer}</a>
       </div>
 
       <div className="flex shrink-0 flex-col gap-1 border-t border-line-strong bg-surface px-[18px] pt-2 pb-[max(12px,env(safe-area-inset-bottom))]">
