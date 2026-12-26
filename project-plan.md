@@ -676,6 +676,7 @@ AudioBufferSourceNode (new one on each start)
 
 - **EN-19 (MUST)**: `renderMix()` builds the same graph (without analysers) in an `OfflineAudioContext(2, frames, 44100)` with the current mix, renders the range, then encodes 16-bit PCM WAV in a Web Worker. Samples above ±1.0 are clipped.
 - **EN-20 (SHOULD)**: Progress: call `offlineCtx.suspend(t)` every 10 seconds of song time, report the progress, then `resume()`. Where `suspend` is not available, the UI shows an indeterminate progress bar. Cancel ignores the render result.
+- **EN-21 (MUST)**: With `inPieces` (the phone player), a song is ready when the 5 seconds from the playhead on are there. The engine cuts the `.m4a` files into pieces of 10 seconds while they download, decodes the pieces from the playhead on first, and writes them into buffers of the full length that may already play. It does not wait for the cache or the count voices. A playhead that reaches a missing piece waits for it. A file that cannot be cut, Firefox, or a context that does not run at 44.1 kHz takes the usual way: the whole file first.
 
 ### TypeScript contract
 
@@ -803,7 +804,7 @@ Arrows inside Phase 1 show the main dependencies: WS2 and WS3 need the tempo pac
 | WS0 | Foundation and contracts | repo root, `packages/shared`, `apps/web/src/server/db`, `fixtures/`, CI | – | Monorepo, Next.js skeleton, Drizzle schema and migrations, all zod schemas and types of sections 6–9, `FakeEngine`, API stubs that return fixture data, fixture song generator, CI (typecheck, lint, unit tests) | NFR-13, NFR-15, section 6 |
 | SP-1 | Spike: AAC priming | `spikes/aac-priming/` | WS0 fixtures | A test page and a report: onset offset of an AAC-encoded click in each target browser, and the correction rule | Section 7 risk |
 | WS1 | Tempo package | `packages/tempo` | WS0 | MIDI to `TempoMap`, time and bar.beat math, `beatsBetween` | TM-1 to TM-3 |
-| WS2 | Audio engine | `packages/engine`, `apps/web/src/app/dev/engine` | WS0, WS1 (stub until ready), SP-1 result | `createEngine()` that passes the contract tests, cache loader, click and count rendering, mix render and WAV encoder | EN-1 to EN-20, LD-4 to LD-6, NFR-1 to NFR-3 |
+| WS2 | Audio engine | `packages/engine`, `apps/web/src/app/dev/engine` | WS0, WS1 (stub until ready), SP-1 result | `createEngine()` that passes the contract tests, cache loader, click and count rendering, mix render and WAV encoder | EN-1 to EN-21, LD-4 to LD-6, NFR-1 to NFR-3 |
 | WS3 | Ingest CLI | `tools/ingest` | WS0, WS1 | `pnpm ingest` with all steps and options of section 7 | ST-1 to ST-5, NFR-4 |
 | WS4 | Backend API and auth | `apps/web/src/app/api`, `apps/web/src/server` (not `db/schema`), `apps/web/src/middleware.ts` | WS0 | All endpoints of section 8, cookie auth, R2 signer, import transaction | AUTH-1 to AUTH-7, API-1 to API-5, ST-4, ST-6 |
 | WS5 | Song page and player UI | `apps/web/src/features/player`, `apps/web/src/app/songs` | WS0 (`FakeEngine`), WS4 stubs | Transport, timeline, waveforms, channel strips, loop UI, download dialogs, mix save and restore, phone layout | SL-1 to SL-3, LD-1 to LD-3, MIX-*, TR-*, CLK-5, CNT-1 to CNT-5 UI, LP-*, DL-*, UI-\* |

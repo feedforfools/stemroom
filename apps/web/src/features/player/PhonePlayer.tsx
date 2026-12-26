@@ -62,8 +62,7 @@ export default function PhonePlayer({
   const partName = parts.find((x) => x.slot === part)!.displayName;
 
   const [playing, setPlaying] = useState(false); // what the user asked for; the sound follows when it is loaded
-  const [ready, setReady] = useState(false);
-  const [pct, setPct] = useState(0);
+  const [waiting, setWaiting] = useState(false); // for the audio at the playhead
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [balance, setBalance] = useState(0);
@@ -78,6 +77,7 @@ export default function PhonePlayer({
   const live = useRef({
     pos: 0,
     playing: false,
+    starting: false,
     vel: 0, // glide after a flick, seconds per frame
     drag: null as { id: number; x: number; from: number; moved: boolean; at: number } | null,
     balance: 0,
@@ -113,7 +113,9 @@ export default function PhonePlayer({
     setPlaying(true);
     const s = engine.getState();
     if (s === 'ready' || s === 'paused') engine.seek(l.pos);
-    void engine.play(); // while the song loads, this only unlocks the sound: iOS allows it only inside a tap
+    // While the audio at the playhead loads, this only unlocks the sound: iOS allows it only inside a tap. The frame loop starts it.
+    l.starting = true;
+    void engine.play().finally(() => (l.starting = false));
   }, [engine]);
   const pause = useCallback(() => {
     live.current.playing = false;
@@ -158,10 +160,15 @@ export default function PhonePlayer({
         const l = live.current;
         const held = l.drag?.moved || l.vel !== 0;
         if (s === 'playing' && (held || !l.playing)) engine.pause(); // changed while it was starting
-        else if (s === 'paused' && !held) {
+        else if (s === 'paused' && !held && engine.isLoaded(l.pos, 0.1)) {
           l.playing = false; // the end, or a phone call
           setPlaying(false);
         }
+      }),
+      engine.on('error', () => {
+        live.current.playing = false;
+        setPlaying(false);
+        setFailed(true);
       }),
       engine.on('ended', () => {
         live.current.pos = 0;
@@ -178,13 +185,6 @@ export default function PhonePlayer({
   // LD-1: the band mix, the part and the cues. Another part loads its own pair and goes on from the same place.
   useEffect(() => {
     let alive = true;
-    const loaded: Record<string, number> = {};
-    let total = 1;
-    const off = engine.on('loadprogress', (e) => {
-      const { slot, loadedBytes } = e as { slot: string; loadedBytes: number };
-      loaded[slot] = loadedBytes;
-      setPct(Math.min(99, Math.floor((Object.values(loaded).reduce((a, b) => a + b, 0) / total) * 100)));
-    });
     void (async () => {
       try {
         if (Date.parse(links.current.expiresAt) - Date.now() < URL_REFRESH_MS) {
@@ -197,13 +197,11 @@ export default function PhonePlayer({
           .filter((x) => x.slot === part || x.slot === 'CUES')
           .map((x) => ({ ...x, url: links.current.tracks.find((y) => y.slot === x.slot)?.audioUrl ?? x.audioUrl }));
         const tracks = [{ slot: BAND, objectKey: mix.objectKey, url: mix.url, bytes: mix.bytes, channels: 2 as const, durationSec }, ...stems];
-        total = tracks.reduce((n, x) => n + x.bytes, 0);
-        await engine.load({ durationSec, tempoMap: manifest.tempoMap, tempoOffsetSec: manifest.tempoOffsetSec, tracks });
-        if (!alive) return;
-        applyMix();
-        setReady(true);
-        const l = live.current;
-        if (l.playing && !l.drag?.moved && !l.vel) start();
+        await engine.load({
+          durationSec, tempoMap: manifest.tempoMap, tempoOffsetSec: manifest.tempoOffsetSec, tracks,
+          inPieces: true, startSec: live.current.pos,
+        });
+        if (alive) applyMix(); // the frame loop starts the sound
       } catch {
         if (!alive) return;
         live.current.playing = false;
@@ -213,9 +211,8 @@ export default function PhonePlayer({
     })();
     return () => {
       alive = false;
-      off();
     };
-  }, [engine, manifest, slug, durationSec, part, attempt, applyMix, start]);
+  }, [engine, manifest, slug, durationSec, part, attempt, applyMix]);
 
   // LD-2: the waveforms do not wait for the audio
   useEffect(() => {
@@ -375,7 +372,17 @@ export default function PhonePlayer({
             followLoop();
             if (l.playing) start();
           }
-        } else if (engine.getState() === 'playing') l.pos = engine.getPosition();
+        } else {
+          const s = engine.getState();
+          if (s === 'playing') l.pos = engine.getPosition();
+          const here = (s === 'ready' || s === 'paused' || s === 'playing') && engine.isLoaded(l.pos, s === 'playing' ? 0.1 : 5);
+          setWaiting(l.playing && !here);
+          if (s === 'playing' && !here) engine.pause(); // `playing` stays, so it goes on when the audio is there
+          else if (l.playing && s !== 'playing') {
+            engine.seek(l.pos); // loads from here first
+            if (here && !l.starting) start();
+          }
+        }
       }
       const gains = balanceGains(l.balance);
       l.shown = l.shown.map((v, i) => (Math.abs(gains[i]! - v) < 0.005 ? gains[i]! : v + (gains[i]! - v) * 0.22)) as [number, number];
@@ -398,10 +405,9 @@ export default function PhonePlayer({
   }, [colors, downbeats, durationSec, engine, followLoop, lanes, membersById, sections, start, timeline, visibleThreads]);
 
   // ---- touch ----
-  const onDown = (e: PointerEvent<HTMLCanvasElement>) => {
+  const onDown = (e: PointerEvent) => {
     const l = live.current;
     if (l.drag) return; // one finger
-    e.currentTarget.setPointerCapture(e.pointerId);
     l.vel = 0;
     l.drag = { id: e.pointerId, x: e.clientX, from: l.pos, moved: false, at: 0 };
   };
@@ -411,7 +417,8 @@ export default function PhonePlayer({
     if (d?.id !== e.pointerId) return;
     if (!d.moved) {
       if (Math.abs(e.clientX - d.x) < 5) return;
-      Object.assign(d, { moved: true, x: e.clientX, from: l.pos });
+      e.currentTarget.setPointerCapture(e.pointerId); // from here on it is not a tap on a comment or the part
+      Object.assign(d, { moved: true, x: d.x + 5 * Math.sign(e.clientX - d.x), from: l.pos });
       engine.pause(); // `playing` stays, so it goes on after the drag
     }
     const to = Math.min(durationSec - 0.05, Math.max(0, d.from - (e.clientX - d.x) / PX_PER_SEC));
@@ -441,8 +448,6 @@ export default function PhonePlayer({
   };
   const reload = () => {
     setFailed(false);
-    setReady(false);
-    setPct(0);
   };
   const jump = (by: 1 | -1) => {
     const { pos } = live.current;
@@ -476,7 +481,7 @@ export default function PhonePlayer({
         <p>{repeat ? t.repeating : next ? t.nextIn(next.name, now.bars) : t.last}</p>
       </section>
 
-      <div className="tape">
+      <div className="tape" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}>
         <canvas
           ref={tape}
           role="slider"
@@ -486,10 +491,6 @@ export default function PhonePlayer({
           aria-valuemax={Math.floor(durationSec)}
           aria-valuenow={now.sec}
           aria-valuetext={`${formatDuration(now.sec)}, ${section.name}`}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerCancel={onUp}
           onKeyDown={(e) => {
             const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
             if (by) go(timeline.barStartSec(Math.max(1, timeline.barBeatAt(live.current.pos + 0.001).bar + by)));
@@ -553,7 +554,7 @@ export default function PhonePlayer({
           </button>
         </p>
       ) : (
-        <p className="mix-text">{playing && !ready ? en.player.loadingAudio(pct) : mixText}</p>
+        <p className="mix-text">{playing && waiting ? t.loading : mixText}</p>
       )}
 
       <div className="keys">
@@ -575,7 +576,7 @@ export default function PhonePlayer({
           className="play"
           disabled={failed}
           aria-label={playing ? en.player.pause : en.player.play}
-          aria-busy={playing && !ready}
+          aria-busy={playing && waiting}
           onClick={() => (playing ? pause() : start())}
         >
           <Icon name={playing ? 'pause' : 'play'} size={38} />

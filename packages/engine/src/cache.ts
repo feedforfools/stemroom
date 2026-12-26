@@ -35,33 +35,35 @@ function writeIndex(index: Index) {
   }
 }
 
-async function fetchBytes(url: string, onProgress: (loaded: number) => void): Promise<ArrayBuffer> {
+// `data` holds the first `loaded` bytes; the rest is still zero.
+type OnProgress = (loaded: number, data: Uint8Array<ArrayBuffer>) => void;
+
+async function fetchBytes(url: string, onProgress: OnProgress): Promise<ArrayBuffer> {
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`fetch ${url} failed: ${res.status}`);
   const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  let data = new Uint8Array(Number(res.headers.get('content-length')) || 1 << 20);
   let loaded = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
+    if (loaded + value.length > data.length) {
+      const bigger = new Uint8Array(Math.max(data.length * 2, loaded + value.length));
+      bigger.set(data);
+      data = bigger;
+    }
+    data.set(value, loaded);
     loaded += value.length;
-    onProgress(loaded);
+    onProgress(loaded, data);
   }
-  const out = new Uint8Array(loaded);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.length;
-  }
-  return out.buffer;
+  return loaded === data.length ? data.buffer : data.slice(0, loaded).buffer;
 }
 
 // EN-15, LD-6
 export async function loadAudioBytes(
   objectKey: string,
   url: string,
-  onProgress: (loaded: number) => void,
+  onProgress: OnProgress,
   keep: Set<string> = new Set([objectKey]),
 ): Promise<{ bytes: ArrayBuffer; fromCache: boolean }> {
   if (typeof caches === 'undefined') return { bytes: await fetchBytes(url, onProgress), fromCache: false };
@@ -70,7 +72,7 @@ export async function loadAudioBytes(
   const hit = await cache.match(key);
   if (hit) {
     const bytes = await hit.arrayBuffer();
-    onProgress(bytes.byteLength);
+    onProgress(bytes.byteLength, new Uint8Array(bytes));
     const index = readIndex();
     index[objectKey] = { bytes: bytes.byteLength, lastUsed: Date.now() };
     writeIndex(index);

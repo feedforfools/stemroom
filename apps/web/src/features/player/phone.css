@@ -48,8 +48,8 @@
   }
   & .now p { margin-top: 6px; font-size: 15px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 
-  & .tape { position: relative; flex: 1 0 140px; }
-  & .tape canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  & .tape { position: relative; flex: 1 0 140px; touch-action: none; }
+  & .tape canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
   & .tape canvas:focus-visible { outline-offset: -2px; }
   & .tag {
     position: absolute;

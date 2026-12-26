@@ -9,6 +9,8 @@ export type LoadInput = {
   tempoOffsetSec: number;
   tracks: { slot: TrackSlot; objectKey: string; url: string; channels: 1 | 2; durationSec: number; bytes: number }[];
   lightMode?: boolean;
+  inPieces?: boolean; // EN-21: ready as soon as the audio at the playhead is there
+  startSec?: number; // the playhead, with inPieces
 };
 
 export type ChannelParams = { gainDb: number | null; pan: number; mute: boolean; solo: boolean };
@@ -28,6 +30,7 @@ export interface Engine {
   seek(sec: number): void;
   getPosition(): number; // song seconds
   getState(): EngineState;
+  isLoaded(sec: number, aheadSec: number): boolean; // EN-21
   setLoop(region: { startSec: number; endSec: number } | null): void;
   setLoopEnabled(on: boolean): void;
   setChannel(id: ChannelId, p: Partial<ChannelParams>): void;

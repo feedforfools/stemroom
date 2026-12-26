@@ -148,6 +148,7 @@ export const en = {
   },
   phone: {
     band: 'Band',
+    loading: 'Loading…',
     section: 'Current section',
     nextIn: (name: string, bars: number) => `${name} in ${bars} ${bars === 1 ? 'bar' : 'bars'}`,
     last: 'Last section',

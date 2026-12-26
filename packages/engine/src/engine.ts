@@ -2,6 +2,7 @@ import type { MixStateV1 } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import type { TempoTimeline } from '@stemroom/tempo';
 import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput, MasterAnalysis } from './index.ts';
+import { cutFrames, FRAME, readIndex } from './aac.ts';
 import { loadAudioBytes } from './cache.ts';
 import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure.ts';
 
@@ -23,6 +24,9 @@ type NavigatorWithAudioSession = Navigator & { audioSession?: { type: string } }
 const START_DELAY = 0.05; // EN-4
 const RAMP = 0.01; // EN-2
 const PARALLEL_DOWNLOADS = 4; // LD-1
+const PIECE = 430; // EN-21: frames, 10 s
+const PREROLL = 2; // frames that the decoder needs before the first good one
+const START_AHEAD = 5; // seconds that must be there before the song starts
 
 // Runs fn over items with at most `limit` in flight.
 async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
@@ -59,6 +63,7 @@ class EngineImpl implements Engine {
   private loadId = 0;
 
   private chans = new Map<ChannelId, Chan>();
+  private missing = new Map<ChannelId, (sec: number) => boolean>(); // EN-21: only while a track fills
   private durationSec = 0;
   private tempoMap: LoadInput['tempoMap'] | null = null;
   private tempoOffsetSec = 0;
@@ -152,6 +157,11 @@ class EngineImpl implements Engine {
         this.persistRequested = true;
         void navigator.storage?.persist?.(); // EN-15
       }
+      // Firefox copies a buffer when it starts to play, so it would not hear the later pieces.
+      if (input.inPieces && ctx.sampleRate === 44100 && !navigator.userAgent.includes('Firefox')) {
+        await this.loadInPieces(input, id);
+        return;
+      }
       const decoded = new Map<string, AudioBuffer>();
       const keep = new Set(input.tracks.map((t) => t.objectKey));
       const decodeSlot = limiter(this.opts.maxParallelDecodes ?? 4); // NFR-3: downloads do not wait for it
@@ -167,10 +177,7 @@ class EngineImpl implements Engine {
       });
       if (id !== this.loadId) return;
 
-      this.durationSec = input.durationSec;
-      this.tempoMap = input.tempoMap;
-      this.tempoOffsetSec = input.tempoOffsetSec;
-      this.timeline = createTimeline(input.tempoMap, input.tempoOffsetSec);
+      this.setSong(input);
       for (const t of input.tracks) this.addChannel(t.slot, decoded.get(t.slot) ?? null);
       this.addChannel('CLICK', this.renderClickBuffer());
       this.addChannel('COUNT', null);
@@ -186,6 +193,130 @@ class EngineImpl implements Engine {
       }
       throw err;
     }
+  }
+
+  private setSong(input: LoadInput) {
+    this.durationSec = input.durationSec;
+    this.tempoMap = input.tempoMap;
+    this.tempoOffsetSec = input.tempoOffsetSec;
+    this.timeline = createTimeline(input.tempoMap, input.tempoOffsetSec);
+  }
+
+  // EN-21: the buffers have their full length from the start and fill up, also while they play.
+  private async loadInPieces(input: LoadInput, id: number) {
+    const ctx = this.getCtx();
+    this.setSong(input);
+    this.offset = input.startSec ?? 0;
+    for (const t of input.tracks) {
+      this.addChannel(t.slot, ctx.createBuffer(t.channels, Math.ceil(input.durationSec * ctx.sampleRate), ctx.sampleRate));
+      this.missing.set(t.slot, () => true);
+    }
+    this.addChannel('CLICK', this.renderClickBuffer());
+    this.addChannel('COUNT', null);
+
+    const keep = new Set(input.tracks.map((t) => t.objectKey));
+    let canStart = () => {};
+    const enough = new Promise<void>((resolve) => {
+      canStart = () => this.isLoaded(this.offset, START_AHEAD) && resolve();
+    });
+    const all = Promise.all(input.tracks.map((t) => this.fill(t, id, keep, () => canStart())));
+    await Promise.race([all, enough]);
+    if (id !== this.loadId) return;
+    this.setState('ready');
+    all.catch((err: unknown) => {
+      if (id !== this.loadId) return;
+      this.pause();
+      this.setState('error');
+      this.emit('error', err);
+    });
+  }
+
+  private async fill(t: LoadInput['tracks'][number], id: number, keep: Set<string>, onPiece: () => void) {
+    const ctx = this.getCtx();
+    const target = this.chans.get(t.slot)?.buffer as AudioBuffer;
+    // `from` = the sample of the song at which `piece` starts, its first `cut` samples left out
+    const write = (piece: AudioBuffer, from: number, cut: number) => {
+      const skip = Math.max(cut, cut - from);
+      const at = from + skip - cut;
+      const n = Math.min(piece.length - skip, target.length - at);
+      if (n <= 0) return;
+      for (let c = 0; c < target.numberOfChannels; c++) {
+        const samples = piece.getChannelData(Math.min(c, piece.numberOfChannels - 1));
+        target.copyToChannel(samples.subarray(skip, skip + n), c, at);
+      }
+    };
+
+    let data = new Uint8Array(0);
+    let loaded = 0;
+    let whole: ArrayBuffer | null = null;
+    let wake = () => {};
+    const download = loadAudioBytes(
+      t.objectKey,
+      t.url,
+      (n, d) => {
+        [loaded, data] = [n, d];
+        this.emit('loadprogress', { slot: t.slot, loadedBytes: n, totalBytes: t.bytes, fromCache: false });
+        wake();
+      },
+      keep,
+    ).then(({ bytes }) => void (whole = bytes));
+
+    download.catch(() => {}); // awaited below, maybe only after a piece
+    let index = readIndex(data, 0);
+    const done = new Set<number>();
+    while (id === this.loadId) {
+      index ??= index === null ? null : readIndex(data, loaded);
+      if (index === null || (whole && !index)) {
+        await download; // not a file that we can cut
+        const buf = await ctx.decodeAudioData(whole as unknown as ArrayBuffer);
+        if (id !== this.loadId) return;
+        write(buf, 0, 0);
+        break;
+      }
+      if (index) {
+        const { offsets, skip } = index;
+        const frames = offsets.length - 1;
+        const count = Math.ceil(frames / PIECE);
+        const pieceAt = (sec: number) => Math.floor((sec * ctx.sampleRate + skip) / (PIECE * FRAME));
+        this.missing.set(t.slot, (sec) => pieceAt(sec) < count && !done.has(pieceAt(sec)));
+        if (done.size === count) break;
+        // the first piece from the playhead on that has arrived, else one before it
+        const near = Math.min(count - 1, pieceAt(this.getPosition()));
+        const end = (p: number) => Math.min(frames, (p + 1) * PIECE);
+        const p = Array.from({ length: count }, (_, i) => (near + i) % count).find((i) => !done.has(i) && offsets[end(i)]! <= loaded);
+        if (p !== undefined) {
+          const first = Math.max(0, p * PIECE - PREROLL);
+          const buf = await ctx.decodeAudioData(cutFrames(data, index, first, end(p)));
+          if (id !== this.loadId) return;
+          if (buf.length !== (end(p) - first) * FRAME) {
+            index = null; // this browser cuts differently: take the whole file
+            continue;
+          }
+          write(buf, p * PIECE * FRAME - skip, (p * PIECE - first) * FRAME);
+          done.add(p);
+          onPiece();
+          continue;
+        }
+        if (whole) throw new Error(`${t.slot}: the file is too short`);
+      }
+      await Promise.race([download, new Promise<void>((resolve) => (wake = resolve))]);
+    }
+    if (id !== this.loadId) return;
+    this.missing.delete(t.slot);
+    onPiece();
+    this.emit('trackready', { slot: t.slot });
+    await download;
+  }
+
+  isLoaded(sec: number, aheadSec: number): boolean {
+    const end = Math.min(this.durationSec, sec + aheadSec);
+    for (const isMissing of this.missing.values()) {
+      for (let at = Math.min(sec, end); ; at = Math.min(end, at + 5)) {
+        if (isMissing(at)) return false;
+        if (at >= end) break;
+      }
+    }
+    return true;
   }
 
   private async loadCountVoices() {
@@ -242,6 +373,7 @@ class EngineImpl implements Engine {
       for (const n of [c.fader, c.gate, c.pan, c.analyser]) n.disconnect();
     }
     this.chans.clear();
+    this.missing.clear();
     this.timeline = null;
     this.tempoMap = null;
     this.offset = 0;
@@ -337,6 +469,7 @@ class EngineImpl implements Engine {
     if (nav.audioSession) nav.audioSession.type = 'playback'; // EN-10
     await ctx.resume(); // also while the song loads: iOS unlocks the sound only inside a tap
     if (this.state !== 'ready' && this.state !== 'paused') return;
+    if (!this.isLoaded(this.offset, START_AHEAD)) return; // EN-21
 
     let position = this.offset >= this.durationSec ? 0 : this.offset;
     const loop = this.activeLoop();

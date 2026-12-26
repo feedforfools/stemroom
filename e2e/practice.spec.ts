@@ -52,6 +52,35 @@ test('PH-3, PH-4: the slider, click and part decide what sounds', async ({ page 
   await expect.poll(() => engineState(page)).toBe('paused');
 });
 
+test('EN-21: the song starts while it still downloads, and a jump waits for its audio', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can slow the network down');
+  await open(page, 'Phone slow', ['bass']);
+  await waitReady(page);
+  await page.evaluate(() => caches.delete('stemroom-audio-v1'));
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 50, downloadThroughput: 100_000, uploadThroughput: 100_000 });
+  const atEnd = () => page.evaluate(() => window.__stemroom!.isLoaded(1e6, 0));
+
+  await button(page, 'Your part: Bass').click();
+  await button(page, 'Keys').click();
+  await button(page, 'Play').click();
+  await expect(page.getByText('Loading…')).toBeVisible();
+  await expect.poll(() => engineState(page), { timeout: 30_000 }).toBe('playing');
+  expect(await atEnd()).toBe(false);
+
+  const tape = page.getByRole('slider', { name: 'Position', exact: true });
+  const before = Number(await tape.getAttribute('aria-valuenow'));
+  const map = page.locator('canvas.map');
+  await map.click({ position: { x: (await map.boundingBox())!.width - 6, y: 10 } }); // the last section
+  await expect.poll(async () => Number(await tape.getAttribute('aria-valuenow'))).toBeGreaterThan(before + 3);
+  const jumped = Number(await tape.getAttribute('aria-valuenow'));
+  await expect(page.getByText('Loading…')).toBeVisible();
+  await expect(button(page, 'Pause')).toBeVisible();
+  await expect.poll(() => engineState(page), { timeout: 60_000 }).toBe('playing');
+  expect(await position(page)).toBeGreaterThanOrEqual(jumped - 1);
+  await expect.poll(() => sounding(page)).toEqual(['BACKING', 'KEYS']);
+});
+
 test('PH-1: drag, sections and repeat', async ({ page }) => {
   await open(page, 'Phone drums', ['drums']);
   await waitReady(page);
@@ -104,6 +133,18 @@ test('PH-1: a new comment at the playhead shows on the tape, and the full mixer 
   await expect(commentItem(sheet, text)).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('button', { name: text })).toBeVisible();
+
+  // a drag may start on the bubble, and does not open the comment
+  const tape = page.getByRole('slider', { name: 'Position', exact: true });
+  const bubble = (await page.getByRole('button', { name: text }).boundingBox())!;
+  const [x, y] = [bubble.x + bubble.width / 2, bubble.y + bubble.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 140, y, { steps: 5 });
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect.poll(async () => Number(await tape.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(2);
+  await expect(sheet).toBeHidden();
 
   await page.getByRole('button', { name: /^Your part/ }).click();
   await page.getByRole('link', { name: 'Open the full mixer' }).click();
