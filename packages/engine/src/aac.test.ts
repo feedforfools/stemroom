@@ -34,6 +34,11 @@ describe('pieces of an .m4a (EN-21)', () => {
     expect(readIndex(file(48000).bytes, bytes.length)).toBeNull();
     expect(readIndex(new Uint8Array(box('mdat', [1, 2])), 10)).toBeNull();
   });
+  it('repeats the first and last frame outside the song', () => {
+    const index = readIndex(bytes, bytes.length)!;
+    const data = (from: number, to: number) => new Uint8Array(cutFrames(bytes, index, from, to)).length;
+    expect(data(-2, 5)).toBe(7 * 7 + 3 * 2 + 3 + 3 * 1);
+  });
   it('gives each frame a header with its length', () => {
     const out = new Uint8Array(cutFrames(bytes, readIndex(bytes, bytes.length)!, 1, 3));
     expect([...out]).toEqual([0xff, 0xf1, 0x50, 0x80, 1, 0x5f, 0xfc, 3, 4, 5, 0xff, 0xf1, 0x50, 0x80, 1, 0x1f, 0xfc, 6]);

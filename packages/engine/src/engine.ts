@@ -2,7 +2,7 @@ import type { MixStateV1 } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import type { TempoTimeline } from '@stemroom/tempo';
 import type { ChannelId, ChannelParams, Engine, EngineState, LoadInput, MasterAnalysis } from './index.ts';
-import { cutFrames, FRAME, readIndex } from './aac.ts';
+import { cutFrames, decoderShift, FRAME, readIndex } from './aac.ts';
 import { loadAudioBytes } from './cache.ts';
 import { mark } from './marks.ts';
 import { countPlan, dbToGain, foldPosition, gates, renderClick, renderCount } from './pure.ts';
@@ -26,7 +26,8 @@ const START_DELAY = 0.05; // EN-4
 const RAMP = 0.01; // EN-2
 const PARALLEL_DOWNLOADS = 4; // LD-1
 const PIECE = 430; // EN-21: frames, 10 s
-const PREROLL = 2; // frames that the decoder needs before the first good one
+const PREROLL = 6; // extra frames before a piece: the decoder needs one, and may leave some out at the start
+const POSTROLL = 4; // and after it
 const START_AHEAD = 5; // seconds that must be there before the song starts
 
 // Runs fn over items with at most `limit` in flight.
@@ -223,7 +224,9 @@ class EngineImpl implements Engine {
     const enough = new Promise<void>((resolve) => {
       canStart = () => this.isLoaded(this.offset, START_AHEAD) && resolve();
     });
-    const all = Promise.all(input.tracks.map((t) => this.fill(t, id, keep, () => canStart())));
+    const shift = decoderShift(ctx).catch(() => null);
+    void shift.then((n) => mark(`decoder shift ${n}`));
+    const all = Promise.all(input.tracks.map((t) => this.fill(t, id, keep, shift, () => canStart())));
     await Promise.race([all, enough]);
     if (id !== this.loadId) return;
     this.setState('ready');
@@ -235,14 +238,14 @@ class EngineImpl implements Engine {
     });
   }
 
-  private async fill(t: LoadInput['tracks'][number], id: number, keep: Set<string>, onPiece: () => void) {
+  private async fill(t: LoadInput['tracks'][number], id: number, keep: Set<string>, decoderShift: Promise<number | null>, onPiece: () => void) {
     const ctx = this.getCtx();
     const target = this.chans.get(t.slot)?.buffer as AudioBuffer;
-    // `from` = the sample of the song at which `piece` starts, its first `cut` samples left out
-    const write = (piece: AudioBuffer, from: number, cut: number) => {
+    // samples [cut, end) of `piece` go to the sample `from` of the song
+    const write = (piece: AudioBuffer, from: number, cut: number, end: number) => {
       const skip = Math.max(cut, cut - from);
       const at = from + skip - cut;
-      const n = Math.min(piece.length - skip, target.length - at);
+      const n = Math.min(end - skip, target.length - at);
       if (n <= 0) return;
       for (let c = 0; c < target.numberOfChannels; c++) {
         const samples = piece.getChannelData(Math.min(c, piece.numberOfChannels - 1));
@@ -266,7 +269,8 @@ class EngineImpl implements Engine {
     ).then(({ bytes }) => void (whole = bytes));
 
     download.catch(() => {}); // awaited below, maybe only after a piece
-    let index = readIndex(data, 0);
+    const shift = await decoderShift;
+    let index = shift === null ? null : readIndex(data, 0);
     const done = new Set<number>();
     mark(`${t.slot} starts`);
     while (id === this.loadId) {
@@ -276,7 +280,7 @@ class EngineImpl implements Engine {
         const buf = await ctx.decodeAudioData(whole as unknown as ArrayBuffer);
         mark(`${t.slot} decoded whole`);
         if (id !== this.loadId) return;
-        write(buf, 0, 0);
+        write(buf, 0, 0, buf.length);
         break;
       }
       if (index) {
@@ -289,18 +293,20 @@ class EngineImpl implements Engine {
         // the first piece from the playhead on that has arrived, else one before it
         const near = Math.min(count - 1, pieceAt(this.getPosition()));
         const end = (p: number) => Math.min(frames, (p + 1) * PIECE);
-        const p = Array.from({ length: count }, (_, i) => (near + i) % count).find((i) => !done.has(i) && offsets[end(i)]! <= loaded);
+        const p = Array.from({ length: count }, (_, i) => (near + i) % count).find((i) => !done.has(i) && offsets[Math.min(frames, end(i) + POSTROLL)]! <= loaded);
         if (p !== undefined) {
-          const first = Math.max(0, p * PIECE - PREROLL);
           const t0 = performance.now();
-          const buf = await ctx.decodeAudioData(cutFrames(data, index, first, end(p)));
+          const buf = await ctx.decodeAudioData(cutFrames(data, index, p * PIECE - PREROLL, end(p) + POSTROLL));
           if (done.size === 0 || done.size === count - 1) mark(`${t.slot} piece ${done.size + 1}/${count}, ${Math.round(performance.now() - t0)} ms`);
           if (id !== this.loadId) return;
-          if (buf.length !== (end(p) - first) * FRAME) {
-            index = null; // this browser cuts differently: take the whole file
+          const cut = PREROLL * FRAME - (shift ?? 0);
+          const cutEnd = cut + (end(p) - p * PIECE) * FRAME;
+          if (cut < 0 || cutEnd > buf.length) {
+            mark(`${t.slot} piece does not fit: ${buf.length} samples, needs ${cut} to ${cutEnd}`);
+            index = null; // take the whole file
             continue;
           }
-          write(buf, p * PIECE * FRAME - skip, (p * PIECE - first) * FRAME);
+          write(buf, p * PIECE * FRAME - skip, cut, cutEnd);
           done.add(p);
           onPiece();
           continue;
