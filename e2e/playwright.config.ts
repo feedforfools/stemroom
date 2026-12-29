@@ -29,7 +29,10 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'], viewport, launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } },
     },
-    { name: 'webkit', use: { ...devices['Desktop Safari'], viewport } },
-    { name: 'mobile', use: { ...devices['iPhone 13'] } },
+    // Playwright is pinned to 1.61.1: from 1.62 on, the client cannot open a page in the last WebKit build for macOS 14
+    // (microsoft/playwright#42964). After the move to macOS 15+, the pin can go.
+    { name: 'webkit-check', testMatch: 'webkit.setup.ts', use: { ...devices['Desktop Safari'] } },
+    { name: 'webkit', dependencies: ['webkit-check'], use: { ...devices['Desktop Safari'], viewport } },
+    { name: 'mobile', dependencies: ['webkit-check'], use: { ...devices['iPhone 13'] } },
   ],
 });
