@@ -97,8 +97,8 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **SL-1 (MUST)**: `/` shows all songs that are not archived, in setlist order. Each row shows position, title, artist, duration, key (if set), and the number of open comment threads.
 - **SL-2 (MUST)**: A click on a row opens `/songs/[slug]`.
 - **SL-3 (SHOULD)**: A row shows a dot when the song has comments that the current member has not seen (see `member_song_visits`).
-- **SL-4 (MUST)**: Each row shows a status. **Online**: complete and switched on; only these songs open. **Offline**: not switched on yet; the row lists what it waits for. **Error**: switched on, but a listed file is missing; the row lists it. The address of a song that is not online shows the same message in place of the player.
-- **SL-5 (MUST)**: On a phone (< 640 px) the list has two groups, each in setlist order: "Ready to play" with the online songs, then "Not ready yet" with the others, smaller and with what they wait for (nothing when no stem is there yet). The download is below the list.
+- **SL-4 (MUST)**: Each row shows a status. **Online**: complete and switched on. **Partial**: switched on, with a tempo and at least one stem, but something is still missing; the row lists it. **Offline**: not switched on yet; the row lists what it waits for. **Error**: switched on, but without a tempo or without any stem; the row lists what is missing. Online and partial songs open. The address of another song shows the same message in place of the player. In the mixer, a stem that is not uploaded yet has an empty row and strip at its final place, without controls.
+- **SL-5 (MUST)**: On a phone (< 640 px) the list has two groups, each in setlist order: "Ready to play" with the online and partial songs (a partial song shows what it waits for), then "Not ready yet" with the others, smaller and with what they wait for (nothing when no stem is there yet). The download is below the list.
 
 ### Loading (LD)
 
@@ -117,7 +117,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **MIX-4 (MUST)**: A master fader controls the total output (−60 dB to +6 dB).
 - **MIX-5 (MUST)**: A change of volume, pan, mute or solo is audible within 50 ms. The engine ramps gain over about 10 ms, so a change makes no click or pop.
 - **MIX-6 (MUST)**: The app saves the mix of the current member for the current song to the server, 1 second after the last change. When the member opens the song again, the app restores that mix.
-- **MIX-7 (MUST)**: Default mix, for a member with no saved mix: all tracks at their default gain and pan from the admin. Tracks whose `role` is in the member's `roles` are muted (the bass player hears no bass stem). Click on, count-in off (1 bar when it is switched on).
+- **MIX-7 (MUST)**: Default mix, for a member with no saved mix: all tracks at their default gain and pan from the admin. Tracks whose `role` is in the member's `roles` are muted (the bass player hears no bass stem), unless there is no other stem yet. Click on, count-in off (1 bar when it is switched on).
 - **MIX-8 (MUST)**: A "Reset mix" button sets the default mix of MIX-7.
 - **MIX-9 (MUST)**: Double-click (or long-press on touch) on a fader or knob sets it to its default value.
 - **MIX-10 (SHOULD)**: Each track shows a level meter (peak, updated with `requestAnimationFrame`).
@@ -768,10 +768,11 @@ The song page is the product; all other screens are simple forms and lists. Desi
 
 ### Song page, phone: practice player (PH)
 
-- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer. Two waveforms, the band and one part, move sideways under a fixed playhead in the centre; a drag moves through the song. Above them: the name of the current section and the bars until the next one. Below them: a map of the song (a tap goes to a section), previous and next section, repeat this section, play, and a new comment at the playhead. A comment shows on the tape for a moment when the playhead passes it. `?mixer=1` opens the full mixer, and so does a song without phone mixes. The screen stays on while the song plays.
+- **PH-1 (MUST)**: A phone (from the user agent; not a tablet) opens a practice player in place of the mixer. Two waveforms, the band and one part, move sideways under a fixed playhead in the centre; a drag moves through the song. Above them: the name of the current section and the bars until the next one. Below them: a map of the song (a tap goes to a section), previous and next section, repeat this section, play, and a new comment at the playhead. A comment shows on the tape for a moment when the playhead passes it. `?mixer=1` opens the full mixer, which then has a "Practice view" button to come back. A song without phone mixes opens the mixer too. The screen stays on while the song plays.
 - **PH-2 (MUST)**: The ingest makes `<slug>/practice/no-<stem>.m4a` for each stem except the backing track and the cues: all the other stems without the cues, at the levels of the exports, with a limiter at −1 dBFS. They do not use the gains and pans of the admin or of a member. The player loads this mix, the stem and the cues in the audio engine, so they stay in sync.
 - **PH-3 (MUST)**: One slider goes from only the band, over the whole song (the default), to only the part. The part is the member's own; a tap on its name picks another one, and the song goes on from the same place.
-- **PH-4 (MUST)**: Click and cues each have a button and are off by default. The cues button shows only when the song has cues.
+- **PH-4 (MUST)**: Click and cues each have a button and are off by default. The cues button shows only when the song has cues. A third button opens a sheet with their volumes (−30 to +6 dB). A change turns that guide on. The volumes stay on the phone, for all songs, and do not touch the member's mix.
+- **PH-5 (MUST)**: A partial song (SL-4) opens here when it has at least two stems. The band label gives the number of stems so far, and the list of parts shows the missing ones without a way to pick them. For the missing parts the ingest makes one mix of all the stems so far (`practice/full.m4a`). A member whose part is missing hears that mix, with a message in place of the slider.
 
 ### Full mixer on a narrow screen (< 768 px)
 

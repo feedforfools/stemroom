@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import Link from 'next/link';
 import { createEngine, loadTimes, mark } from '@stemroom/engine';
+import { missingStems } from '@stemroom/shared';
 import type { InstrumentRole, SignedUrls, SongManifest, TrackSlot } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
@@ -13,8 +14,9 @@ import type { BandMember } from '../comments/types.ts';
 import { useCommentPanel } from '../comments/useCommentPanel.ts';
 import { cssColor, useThemeColors } from '../theme/theme.ts';
 import Icon from '../ui/Icon.tsx';
-import { formatDuration } from './format.ts';
-import { balanceGains, barLevels, barsUntil, sectionAt, snapBalance, songSections } from './phoneTape.ts';
+import { formatDb, formatDuration } from './format.ts';
+import { balanceGains, barLevels, barsUntil, GUIDE_DB, parseGuideLevels, sectionAt, snapBalance, songSections } from './phoneTape.ts';
+import type { GuideLevels } from './phoneTape.ts';
 import Sheet from './Sheet.tsx';
 
 const t = en.phone;
@@ -24,6 +26,15 @@ const BAND: TrackSlot = 'BACKING'; // the engine channel of the band mix; free, 
 const PX_PER_SEC = 46;
 const BAR_PX = 5; // one waveform bar and its gap
 const NOTE_SEC = 3.2; // how long a comment shows
+
+const LEVELS_KEY = 'stemroom-guide-levels';
+const savedLevels = (): GuideLevels => {
+  try {
+    return parseGuideLevels(localStorage.getItem(LEVELS_KEY));
+  } catch {
+    return parseGuideLevels(null); // on the server, or storage unavailable
+  }
+};
 
 const gainDb = (g: number) => (g > 0 ? 20 * Math.log10(g) : null);
 
@@ -58,8 +69,14 @@ export default function PhonePlayer({
   const [engine] = useState(() => createEngine({ maxParallelDecodes: 2 }));
   const parts = useMemo(() => manifest.tracks.filter((x) => manifest.practice.some((m) => m.without === x.slot)), [manifest]);
   const hasCues = manifest.tracks.some((x) => x.slot === 'CUES');
-  const [part, setPart] = useState<TrackSlot>(() => (parts.find((x) => memberRoles.includes(x.role)) ?? parts[0]!).slot);
-  const partName = parts.find((x) => x.slot === part)!.displayName;
+  const later = useMemo(() => missingStems(manifest.missing, manifest.tracks.map((x) => x.slot)).filter((x) => x.slot !== 'CUES'), [manifest]);
+  const stemCount = manifest.tracks.filter((x) => x.slot !== 'CUES').length;
+  // PH-5: the member's part, also when it is not uploaded yet: its mix has all the stems so far
+  const [part, setPart] = useState<TrackSlot>(
+    () => (parts.find((x) => memberRoles.includes(x.role)) ?? later.find((x) => memberRoles.includes(x.role) && manifest.practice.some((m) => m.without === x.slot)) ?? parts[0]!).slot,
+  );
+  const partLater = later.some((x) => x.slot === part);
+  const partName = [...parts, ...later].find((x) => x.slot === part)!.displayName;
 
   const [playing, setPlaying] = useState(false); // what the user asked for; the sound follows when it is loaded
   const [waiting, setWaiting] = useState(false); // for the audio at the playhead
@@ -69,7 +86,8 @@ export default function PhonePlayer({
   const [click, setClick] = useState(false);
   const [cues, setCues] = useState(false);
   const [repeat, setRepeat] = useState(false);
-  const [sheet, setSheet] = useState<'part' | 'comments' | null>(null);
+  const [sheet, setSheet] = useState<'part' | 'comments' | 'guides' | null>(null);
+  const [levels, setLevels] = useState(savedLevels); // shown only in a sheet, so the server's defaults do no harm
   const [times, setTimes] = useState('');
   const [peaks, setPeaks] = useState<Partial<Record<TrackSlot, Int8Array>>>({});
   const [now, setNow] = useState<{ index: number; bars: number; sec: number; note: string | null }>({ index: 0, bars: 0, sec: 0, note: null });
@@ -84,6 +102,7 @@ export default function PhonePlayer({
     balance: 0,
     click: false,
     cues: false,
+    levels,
     loop: -1, // the repeated section
     shown: [1, 1] as [number, number], // lane heights, on their way to the gains
   });
@@ -104,8 +123,8 @@ export default function PhonePlayer({
     const [band, own] = balanceGains(l.balance);
     engine.setChannel(BAND, { gainDb: gainDb(band) });
     engine.setChannel(part, { gainDb: gainDb(own) });
-    engine.setChannel('CLICK', { mute: !l.click });
-    engine.setChannel('CUES', { mute: !l.cues });
+    engine.setChannel('CLICK', { mute: !l.click, gainDb: l.levels.click });
+    engine.setChannel('CUES', { mute: !l.cues, gainDb: l.levels.cues });
   }, [engine, part]);
 
   const start = useCallback(() => {
@@ -454,6 +473,19 @@ export default function PhonePlayer({
     set(live.current[what]);
     applyMix();
   };
+  // A guide that is off comes on, so you hear what you set.
+  const onLevel = (what: 'click' | 'cues', db: number) => {
+    const next = { ...live.current.levels, [what]: db };
+    live.current.levels = next;
+    setLevels(next);
+    try {
+      localStorage.setItem(LEVELS_KEY, JSON.stringify(next));
+    } catch {
+      // storage unavailable: the levels are lost on reload
+    }
+    if (live.current[what]) applyMix();
+    else toggle(what, what === 'click' ? setClick : setCues);
+  };
   const reload = () => {
     setFailed(false);
   };
@@ -468,7 +500,7 @@ export default function PhonePlayer({
   const next = sections[now.index + 1];
   const [bandOn, partOn] = balanceGains(balance);
   const mixText =
-    balance === 0 ? t.whole : balance === -1 ? t.without(partName) : balance === 1 ? t.only(partName) : t.quieter(balance < 0 ? partName : t.band);
+    partLater ? t.partMissing(partName) : balance === 0 ? t.whole : balance === -1 ? t.without(partName) : balance === 1 ? t.only(partName) : t.quieter(balance < 0 ? partName : t.band);
 
   return (
     <main className="phone">
@@ -504,7 +536,7 @@ export default function PhonePlayer({
             if (by) go(timeline.barStartSec(Math.max(1, timeline.barBeatAt(live.current.pos + 0.001).bar + by)));
           }}
         />
-        <span className="tag band">{t.band}</span>
+        <span className="tag band">{later.length ? t.bandSoFar(stemCount, stemCount + later.length) : t.band}</span>
         <button type="button" className="tag part" aria-haspopup="dialog" aria-label={t.changePart(partName)} onClick={() => setSheet('part')}>
           {partName}
           <Icon name="chevronRight" size={14} className="rotate-90" />
@@ -530,10 +562,11 @@ export default function PhonePlayer({
         <span>{formatDuration(now.sec)}</span>
         <button type="button" aria-pressed={click} onClick={() => toggle('click', setClick)}><span>{t.click}</span></button>
         {hasCues && <button type="button" aria-pressed={cues} onClick={() => toggle('cues', setCues)}><span>{t.cues}</span></button>}
+        <button type="button" className="guides-open" aria-haspopup="dialog" aria-label={t.guideLevels} onClick={() => setSheet('guides')}><Icon name="mixer" size={20} /></button>
         <span>{formatDuration(durationSec)}</span>
       </div>
 
-      <div className="mix">
+      {!partLater && <div className="mix">
         <button type="button" aria-label={t.onlyBand} aria-pressed={balance === -1} data-off={bandOn === 0 || undefined} onClick={() => onBalance(balance === -1 ? 0 : -1)}>{t.band}</button>
         <input
           type="range"
@@ -545,7 +578,7 @@ export default function PhonePlayer({
           onChange={(e) => onBalance(snapBalance(Number(e.target.value) / 100))}
         />
         <button type="button" aria-label={t.only(partName)} aria-pressed={balance === 1} data-off={partOn === 0 || undefined} onClick={() => onBalance(balance === 1 ? 0 : 1)}>{partName}</button>
-      </div>
+      </div>}
       {failed ? (
         <p role="alert" className="mix-text">
           {en.player.error}{' '}
@@ -614,6 +647,12 @@ export default function PhonePlayer({
               </button>
             </li>
           ))}
+          {later.map((x) => (
+            <li key={x.slot} className="flex min-h-[52px] items-center justify-between gap-3 border-t border-line text-fg-subtle">
+              <span className="min-w-0 truncate text-[16px]">{x.displayName}</span>
+              <span className="shrink-0 text-[13px]">{en.player.notUploaded}</span>
+            </li>
+          ))}
           <li className="border-t border-line">
             <a href="?mixer=1" className="flex min-h-[52px] items-center text-[14px] text-fg-muted">{t.openMixer}</a>
           </li>
@@ -622,6 +661,25 @@ export default function PhonePlayer({
             {times && <pre className="overflow-x-auto font-mono text-[10px] leading-[1.35] select-text">{times}</pre>}
           </li>
         </ul>
+      </Sheet>
+      <Sheet open={sheet === 'guides'} onClose={() => setSheet(null)} label={t.guideLevels} variant="bottom">
+        <div className="guides">
+          {(hasCues ? (['click', 'cues'] as const) : (['click'] as const)).map((what) => (
+            <label key={what}>
+              <span>{t[what]}</span>
+              <input
+                type="range"
+                min={GUIDE_DB.min}
+                max={GUIDE_DB.max}
+                aria-label={t[what]}
+                aria-valuetext={`${formatDb(levels[what])} dB`}
+                value={levels[what]}
+                onChange={(e) => onLevel(what, Number(e.target.value))}
+              />
+              <output>{formatDb(levels[what])} dB</output>
+            </label>
+          ))}
+        </div>
       </Sheet>
       <Sheet open={sheet === 'comments'} onClose={() => setSheet(null)} label={en.comments.title} variant="bottom">
         <CommentPanel variant="sheet" {...comments.panelProps} />

@@ -1,4 +1,4 @@
-import type { Member, SongStatus } from '@stemroom/shared';
+import type { Member } from '@stemroom/shared';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from './db/index.ts';
@@ -33,12 +33,6 @@ export const trackDto = (t: typeof tracks.$inferSelect) => ({
   contentHash: t.content_hash,
   objectKey: cacheKey(t.object_key, t.content_hash),
 });
-
-// SL-4
-export function songStatus(s: Pick<typeof songs.$inferSelect, 'is_online' | 'missing'>, trackCount: number): SongStatus {
-  if (!s.is_online) return 'offline';
-  return s.missing.length > 0 || trackCount === 0 ? 'error' : 'online';
-}
 
 export function uuidParam(id: string): string {
   if (!z.uuid().safeParse(id).success) throw new HttpError(404, 'not_found', 'Not found');

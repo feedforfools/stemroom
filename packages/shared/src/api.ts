@@ -35,8 +35,8 @@ export type MemberInput = z.infer<typeof MemberInput>;
 export const MemberPatch = MemberInput.partial().extend({ isActive: z.boolean().optional() });
 export type MemberPatch = z.infer<typeof MemberPatch>;
 
-// SL-4: offline = not switched on yet; error = switched on, but something is missing. Only online songs open.
-export const SongStatus = z.enum(['online', 'offline', 'error']);
+// SL-4: offline = not switched on yet; partial = opens, but something is still missing; error = switched on, but without a tempo or any stem.
+export const SongStatus = z.enum(['online', 'partial', 'offline', 'error']);
 export type SongStatus = z.infer<typeof SongStatus>;
 
 export const SongListItem = z.object({
@@ -57,7 +57,7 @@ export const SongListItem = z.object({
 });
 export type SongListItem = z.infer<typeof SongListItem>;
 
-/** PH-2: the whole band in one stereo file, without one stem and without the cues. For the phone player. */
+/** PH-2: the band in one stereo file, without one stem and without the cues. For the phone player. A part that is not there yet has one too. */
 const PracticeMix = z.object({ without: TrackSlot, objectKey: z.string(), contentHash: z.string(), bytes: z.number().int() });
 export type PracticeMix = z.infer<typeof PracticeMix>;
 const PracticeLink = z.object({ without: TrackSlot, url: z.string(), bytes: z.number().int(), objectKey: z.string() }); // objectKey: as in the tracks

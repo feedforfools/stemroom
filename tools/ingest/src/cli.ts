@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ImportManifest, SLOT_DEFAULT_NAMES, SLOT_ROLES, type TempoMap, type TrackSlot } from '@stemroom/shared';
+import { ImportManifest, MISSING_MIDI, MISSING_TEMPO, missingCueSample, SLOT_DEFAULT_NAMES, SLOT_ROLES, songOpens, songStatus, type TempoMap, type TrackSlot } from '@stemroom/shared';
 import { createTimeline, midiInfo, midiToTempoMap } from '@stemroom/tempo';
 import { parse as parseYaml } from 'yaml';
 import { BITRATE, checkTools, decodeF32, isStereoActuallyMono, mixDown, probe, toFlac, transcode, writeMonoWav } from './ffmpeg.ts';
@@ -122,7 +122,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     const tempoMap: TempoMap = midi
       ? midiToTempoMap(midi, longestSec)
       : { v: 1, ppq: 480, tempos: [{ tick: 0, bpm: 120 }], timeSignatures: [{ tick: 0, num: 4, den: 4 }], markers: [], endTick: Math.round(longestSec * 960) };
-    const missing = !midi ? ['tempo.mid'] : hasTempo ? [] : ['tempo in tempo.mid'];
+    const missing = !midi ? [MISSING_MIDI] : hasTempo ? [] : [MISSING_TEMPO];
     if (midi && !hasMeter) console.warn(`warning: ${title}: no time signature in the MIDI file, 4/4 is used`);
     const samples = await cueSamples(path.join(path.dirname(path.resolve(folder)), CUES_DIR));
     const sections = sectionsFromCues(notes, tempoMap, (n) => samples.get(n)?.name ?? `Cue ${n}`);
@@ -131,7 +131,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       const out = path.join(tmp, 'cues.wav');
       await renderCues(notes, samples, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
       const noSample = [...new Set(notes.map((n) => n.note))].filter((n) => !samples.has(n)).sort((a, b) => a - b);
-      missing.push(...noSample.map((n) => `cue sample ${n}`));
+      missing.push(...noSample.map(missingCueSample));
       wavs.set(nameKey(CUES), out);
       probes.set(nameKey(CUES), await probe(out));
     }
@@ -194,11 +194,9 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     // PH-2: the phone mixes, unless practice/ already holds the mix of these exact WAVs
     const practice: ImportManifest['practice'] = [];
     const practiceDir = opts.dryRun ? path.join(tmp, 'practice') : path.join(folder, 'practice');
-    for (const part of mixed.filter((s) => !NOT_A_PART.includes(s.slot))) {
-      const srcs = mixed.filter((s) => s !== part && s.slot !== 'CUES');
-      if (!srcs.length) continue;
+    const band = mixed.filter((s) => s.slot !== 'CUES');
+    const mixBand = async (name: string, srcs: typeof band) => {
       await fs.mkdir(practiceDir, { recursive: true });
-      const name = `no-${part.name}`;
       const file = path.join(practiceDir, `${name}.m4a`);
       const stamp = sha256(Buffer.from(`1 ${longestSec} ${BITRATE[2]} ${srcs.map((s) => s.hash).join(' ')}`));
       const made = existsSync(file) ? await probe(file).catch(() => null) : null;
@@ -206,7 +204,17 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       const bytes = await fs.readFile(file);
       const objectKey = objectKeys.practice(slug, name);
       uploads.push({ key: objectKey, file, contentType: 'audio/mp4' });
-      practice.push({ without: part.slot, objectKey, contentHash: sha256(bytes), bytes: bytes.byteLength });
+      return { objectKey, contentHash: sha256(bytes), bytes: bytes.byteLength };
+    };
+    const isPart = (s: { slot: TrackSlot }) => !NOT_A_PART.includes(s.slot);
+    if (band.length > 1) {
+      for (const part of band.filter(isPart)) practice.push({ without: part.slot, ...(await mixBand(`no-${part.name}`, band.filter((s) => s !== part))) });
+      // the parts that are not there yet share one mix, of all that is
+      const later = stems.filter((s) => isPart(s) && !wavs.has(nameKey(s.name)));
+      if (later.length) {
+        const full = await mixBand('full', band);
+        practice.push(...later.map((s) => ({ without: s.slot, ...full })));
+      }
     }
 
     uploads.push({ key: objectKeys.yaml(slug), file: yamlPath, contentType: 'application/yaml' });
@@ -230,15 +238,15 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
 
     const timeline = createTimeline(tempoMap);
     const appUrl = process.env.APP_URL?.replace(/\/+$/, '');
-    const state = !song.online ? 'offline' : missing.length ? 'ERROR' : 'online';
+    const status = songStatus(song.online, missing, tracks.map((t) => t.slot));
     const lines = [
-      `${title}: ${state}${missing.length ? `, missing: ${missing.join(', ')}` : ''}`,
+      `${title}: ${status === 'error' ? 'ERROR' : status}${missing.length ? `, missing: ${missing.join(', ')}` : ''}`,
       ...table(rows),
       `tempo events: ${tempoMap.tempos.length}, time signatures: ${tempoMap.timeSignatures.length}, sections: ${
         tempoMap.markers.map((m) => `${m.name} (bar ${timeline.barBeatAt(timeline.secondsAt(m.tick)).bar})`).join(', ') || 'none'
       }`,
     ];
-    if (appUrl && state === 'online') lines.push(`song URL: ${appUrl}/songs/${slug}`);
+    if (appUrl && songOpens(status)) lines.push(`song URL: ${appUrl}/songs/${slug}`);
 
     if (!opts.dryRun) {
       // 6. upload what changed

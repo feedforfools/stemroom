@@ -82,4 +82,8 @@ describe('defaultMix (MIX-7)', () => {
     expect(m.count).toMatchObject({ enabled: false, bars: 1 });
     expect(m.click.mute).toBe(false);
   });
+  it('MIX-7: the own instrument sounds when it is the only stem so far', () => {
+    const cues = { slot: 'CUES', role: 'none', defaultGainDb: 0, defaultPan: 0 } as const;
+    expect(defaultMix([defs[1], cues], ['bass']).tracks.BASS?.mute).toBe(false);
+  });
 });

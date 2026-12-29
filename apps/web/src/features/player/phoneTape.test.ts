@@ -1,6 +1,6 @@
 import { createTimeline } from '@stemroom/tempo';
 import { expect, it } from 'vitest';
-import { balanceGains, barLevels, barsUntil, sectionAt, snapBalance, songSections } from './phoneTape.ts';
+import { balanceGains, barLevels, barsUntil, parseGuideLevels, sectionAt, snapBalance, songSections } from './phoneTape.ts';
 
 // 120 BPM, 4/4: one bar = 2 s
 const tl = createTimeline({
@@ -31,4 +31,9 @@ it('PH-1: one waveform for the band, from the peaks of its stems', () => {
   expect(loud).toBe(1);
   expect(quiet).toBeCloseTo(0.5);
   expect([...barLevels([], 2)]).toEqual([0, 0]);
+});
+
+it('PH-4: guide levels from storage; anything else gives 0 dB', () => {
+  expect(parseGuideLevels('{"click":-12,"cues":3}')).toEqual({ click: -12, cues: 3 });
+  for (const bad of [null, 'null', '{', '[]', '{"click":99,"cues":"x"}']) expect(parseGuideLevels(bad)).toEqual({ click: 0, cues: 0 });
 });

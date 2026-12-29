@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { enterBand, pickMember } from './helpers.ts';
+import { enterBand, isPhone, pickMember } from './helpers.ts';
 
 test('flow 1: a wrong band password shows an error; the right one opens /who', async ({ page }) => {
   await enterBand(page, 'definitely-not-the-password');
@@ -24,7 +24,7 @@ test('switching profiles updates the setlist header and preserves the theme', as
   await pickMember(page, 'Bruno');
   await expect(member).toContainText('Bru');
   await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible();
-  await expect(page.getByText('Total time')).toBeVisible();
+  await expect(page.getByText(isPhone(page) ? /songs ready$/ : 'Total time')).toBeVisible();
 });
 
 // Every API route handler, found on disk: [method, url with dummy dynamic segments].

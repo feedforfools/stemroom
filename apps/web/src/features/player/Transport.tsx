@@ -19,6 +19,7 @@ export type TransportProps = {
   title: string;
   artist: string | null;
   musicKey: string | null;
+  practiceHref: string | null; // PH-1: back to the phone player
   transposeSemitones: number | null;
   displayRef: DisplayRef;
   engineState: EngineState;
@@ -96,6 +97,10 @@ export default function Transport({ lcdRef, ...p }: TransportProps) {
           <Icon name="back" size={18} />
           {en.setlist.title}
         </Link>
+        {p.practiceHref && (
+          // a full page load, like the way here: it frees the memory of the mixer's audio
+          <a href={p.practiceHref} className="btn daw-practice">{t.practiceView}</a>
+        )}
         <div className="daw-group daw-transport">
           <button type="button" className="btn-icon" aria-label={t.toStart} title={`${t.toStart} (Home)`} onClick={p.onToStart} disabled={disabled}>
             <Icon name="toStart" size={19} />

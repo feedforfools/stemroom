@@ -28,18 +28,19 @@ export const MixStateV1 = z.object({
 });
 export type MixStateV1 = z.infer<typeof MixStateV1>;
 
-// MIX-7: the member's own instrument is muted; click on, count-in off (1 bar when switched on).
+// MIX-7: the member's own instrument is muted, unless nothing else is there yet; click on, count-in off (1 bar when switched on).
 export function defaultMix(
   tracks: { slot: TrackSlot; role: InstrumentRole; defaultGainDb: number; defaultPan: number }[],
   memberRoles: InstrumentRole[],
 ): MixStateV1 {
+  const others = tracks.some((t) => t.slot !== 'CUES' && !memberRoles.includes(t.role));
   return {
     v: 1,
     masterGainDb: 0,
     tracks: Object.fromEntries(
       tracks.map((t) => [
         t.slot,
-        { gainDb: t.defaultGainDb, pan: t.defaultPan, mute: memberRoles.includes(t.role), solo: false },
+        { gainDb: t.defaultGainDb, pan: t.defaultPan, mute: others && memberRoles.includes(t.role), solo: false },
       ]),
     ),
     click: { gainDb: 0, pan: 0, mute: false, accentsOnly: false },

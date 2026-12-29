@@ -110,6 +110,7 @@ a.set-row, .set-row[data-closed] { min-height: 74px; padding-block: 14px; font-s
 .song-status { display: inline-flex; align-items: center; gap: 7px; font: 500 12px var(--font-geist-mono), monospace; color: var(--fg-muted); }
 .song-status::before { content: ''; flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--fg-subtle); }
 .song-status[data-status='online']::before { border-color: var(--play); background: var(--play); }
+.song-status[data-status='partial']::before { border-color: var(--solo); background: var(--solo); }
 .song-status[data-status='error'] { color: var(--danger); }
 .song-status[data-status='error']::before { border-color: var(--danger); background: var(--danger); }
 .set-row strong { font-size: clamp(18px, 1.55vw, 23px); letter-spacing: -.025em; font-weight: 650; line-height: 1.25; }

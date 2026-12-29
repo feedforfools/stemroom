@@ -136,6 +136,11 @@ div.daw-level { height: clamp(6px,.52vw,11px); background: var(--line); }
 .daw-adjust .hfader::-webkit-slider-runnable-track { height: 2px; border-radius: 0; }
 .daw-adjust .hfader::-webkit-slider-thumb { width: 3px; height: 10px; border-radius: 0; margin-top: -4px; }
 
+/* A stem that is not uploaded yet */
+.daw-row[data-missing] { color: var(--fg-subtle); }
+.daw-row[data-missing] .daw-name { color: inherit; }
+.daw-lane-missing { background: repeating-linear-gradient(135deg, transparent 0 9px, var(--line) 9px 10px); }
+
 .daw-overview {
   position: relative;
   display: flex;
@@ -220,6 +225,13 @@ div.daw-level { height: clamp(6px,.52vw,11px); background: var(--line); }
     gap: 2px;
   }
   .daw-tools > a { grid-area: back; }
+  /* One more link: "Mixer" and "Comments" keep only their icons. */
+  .daw-tools:has(.daw-practice) {
+    grid-template-columns: auto auto 1fr auto;
+    grid-template-areas: "back practice panel panel" "transport transport transport count";
+  }
+  .daw-tools > .daw-practice { grid-area: practice; padding-inline: 10px 0; }
+  .daw-tools:has(.daw-practice) .daw-actions > button > span:not(.font-mono) { display: none; }
   .daw-group { padding-left: 0; border: 0; gap: 2px; }
   .daw-actions { grid-area: panel; gap: 2px; }
   .daw-transport { grid-area: transport; }
@@ -230,6 +242,7 @@ div.daw-level { height: clamp(6px,.52vw,11px); background: var(--line); }
   .daw-row { height: max(84px, calc((100cqh - 76px) / var(--rows))); }
   .daw-channel-main { flex-wrap: wrap; gap: 0; }
   .daw-channel-main .daw-name { flex: 1 0 75%; min-height: 40px; font-size: 14px; }
+  .daw-row[data-missing] .daw-name { line-height: 40px; }
   .daw-switches .btn { width: 44px; height: 44px; }
   .daw-adjust { display: none; }
   .daw-channel { padding-right: 4px; }
@@ -256,7 +269,7 @@ div.daw-level { height: clamp(6px,.52vw,11px); background: var(--line); }
 @media (min-width: 540px) and (max-width: 767px) and (max-height: 500px) {
   .daw-cell { height: auto; }
   .daw-title { min-height: 68px; }
-  .daw-tools { display: flex; justify-content: space-between; }
+  .daw-tools { display: flex; flex-wrap: wrap; justify-content: space-between; }
   .daw-actions { margin-left: 0; }
   .daw-actions > button > span:not(.font-mono) { display: none; }
 }

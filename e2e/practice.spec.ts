@@ -155,6 +155,38 @@ test('PH-1: a new comment at the playhead shows on the tape, and the full mixer 
   await page.getByRole('button', { name: /^Your part/ }).click();
   await page.getByRole('link', { name: 'Open the full mixer' }).click();
   await expect(button(page, 'Mixer')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to the setlist' }).click({ trial: true }); // not under the next link
+  await page.getByRole('link', { name: 'Practice view' }).click();
+  await expect(page.getByRole('slider', { name: 'Balance between the band and your part' })).toBeVisible();
+});
+
+test('PH-4: the click volume turns the click on and stays after a reload', async ({ page }) => {
+  await open(page, 'Phone click', ['bass']);
+  await button(page, 'Click and cues volume').click();
+  const level = page.getByRole('dialog', { name: 'Click and cues volume' }).getByRole('slider', { name: 'Click', exact: true });
+  await level.fill('-12');
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Click')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(button(page, 'Click')).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Click and cues volume').click();
+  await expect(level).toHaveValue('-12');
+});
+
+test('PH-5: a partial song plays all its stems for a member whose part is not there yet', async ({ page }) => {
+  await signInAs(page, await createMember('Phone guitar', ['guitar']));
+  await page.goto('/songs/partial-song');
+  await expect(page.getByText('Band so far: 2 of 4 stems')).toBeVisible();
+  await expect(page.getByText('Guitar is not uploaded yet: you hear all the stems so far')).toBeVisible();
+  await button(page, 'Play').click();
+  await expect.poll(() => engineState(page), { timeout: 60_000 }).toBe('playing');
+  await expect.poll(() => sounding(page)).toEqual(['BACKING']);
+
+  await button(page, 'Your part: Guitar').click();
+  await expect(page.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Not uploaded yet' })).toHaveText([/^Guitar/, /^Drums/]);
+  await button(page, 'Keys').click();
+  await expect(page.getByText('The whole song')).toBeVisible();
+  await expect.poll(() => sounding(page), { timeout: 60_000 }).toEqual(['BACKING', 'KEYS']);
 });
 
 test('SL-5: on a phone the songs that open come first', async ({ page }) => {
@@ -164,5 +196,6 @@ test('SL-5: on a phone the songs that open come first', async ({ page }) => {
   await expect(group('Ready to play').getByRole('link', { name: new RegExp(SONG_TITLE) })).toBeVisible();
   await expect(group('Not ready yet').getByRole('listitem')).toHaveCount(2);
   await expect(group('Not ready yet').getByRole('link')).toHaveCount(0);
-  await expect(page.getByRole('listitem').filter({ hasText: 'Broken Song' })).toContainText('Missing: Drums');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Broken Song' })).toContainText('Missing: Drums, tempo.mid');
+  await expect(group('Ready to play').getByRole('listitem').filter({ hasText: 'Partial Song' })).toContainText('Waiting for: Guitar, Drums');
 });

@@ -8,7 +8,7 @@ export function formatDuration(sec: number): string {
   return `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
 
-// SL-4: what a song that is not online still needs.
+// SL-4: what a song that is not complete still needs.
 export function songProblem(s: { status: string; missing: string[] }): string {
   const names = s.missing.join(', ');
   if (s.status === 'error') return names ? en.setlist.missing(names) : en.setlist.noStems;

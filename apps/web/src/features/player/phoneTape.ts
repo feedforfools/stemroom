@@ -25,6 +25,20 @@ export const balanceGains = (bal: number): [number, number] => [bal <= 0 ? 1 : (
 // The slider catches at the ends and in the middle.
 export const snapBalance = (v: number): number => (Math.abs(v) < 0.07 ? 0 : Math.abs(v) > 0.94 ? Math.sign(v) : v);
 
+// PH-4: the volume of the guides in dB, kept on the phone for all songs.
+export const GUIDE_DB = { min: -30, max: 6 };
+export type GuideLevels = { click: number; cues: number };
+export function parseGuideLevels(saved: string | null): GuideLevels {
+  let v: Partial<Record<keyof GuideLevels, unknown>> | null = null;
+  try {
+    v = JSON.parse(saved ?? 'null');
+  } catch {
+    // not ours: use the defaults
+  }
+  const db = (x: unknown) => (typeof x === 'number' && x >= GUIDE_DB.min && x <= GUIDE_DB.max ? x : 0);
+  return { click: db(v?.click), cues: db(v?.cues) };
+}
+
 // Heights 0..1 of `count` bars for the sum of some stems, from their peaks. The loudest bar gets 1.
 export function barLevels(stems: Int8Array[], count: number): Float32Array {
   const power = new Float32Array(count);

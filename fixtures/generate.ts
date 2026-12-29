@@ -150,7 +150,7 @@ writeFileSync(
   Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: PPQ }, tracks: [track] } as never)),
 );
 
-// --- a setlist folder for the ingest CLI: ready, not finished, and broken (switched on with a stem missing) ---
+// --- a setlist folder for the ingest CLI: ready, not finished, partial (switched on with two stems missing), and broken (switched on without a tempo) ---
 const setlist = join(outDir, '..', 'setlist');
 rmSync(setlist, { recursive: true, force: true });
 const NAMES: Record<string, string> = { LV: 'lv', KEYS: 'keys', BASS: 'bass', DRUMS: 'drums' };
@@ -164,8 +164,9 @@ const song = (folder: string, yaml: string, slots: string[], tempo = true) => {
 };
 song('Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [lv, keys, bass, drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
 song('Half Done', 'artist: Stemroom\nstems: [lv, bass, Percussion]\n', ['BASS'], false);
-song('Broken Song', 'online: true\nartist: Stemroom\nstems: [bass, drums]\n', ['BASS']);
-writeFileSync(join(setlist, 'setlist.txt'), 'Fixture Song\nHalf Done\nBroken Song\n'); // not in name order
+song('Partial Song', 'online: true\nartist: Stemroom\nstems: [keys, guitar, drums, bass]\n', ['KEYS', 'BASS']);
+song('Broken Song', 'online: true\nartist: Stemroom\nstems: [bass, drums]\n', ['BASS'], false);
+writeFileSync(join(setlist, 'setlist.txt'), 'Fixture Song\nHalf Done\nPartial Song\nBroken Song\n'); // not in name order
 
 // --- expected.json ---
 writeFileSync(

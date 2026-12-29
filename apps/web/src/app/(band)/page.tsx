@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { songOpens } from '@stemroom/shared';
 import Icon from '@/features/ui/Icon';
 import { en } from '@/i18n/en';
 import SetlistDownload from '@/features/setlist/SetlistDownload';
@@ -13,9 +14,10 @@ export default async function Home() {
   const member = await activeMemberFromToken((await cookies()).get('member')?.value);
   const songs = await listSongs(member?.id ?? null);
   const duration = songs.reduce((sum, s) => sum + s.durationSec, 0);
-  const ready = songs.filter((s) => s.status === 'online');
+  const ready = songs.filter((s) => songOpens(s.status));
+  const complete = songs.filter((s) => s.status === 'online');
   const t = en.setlist;
-  const later = songs.filter((s) => s.status !== 'online');
+  const later = songs.filter((s) => !songOpens(s.status));
   return (
     <main className="workspace setlist">
       <div className="page-heading">
@@ -28,8 +30,8 @@ export default async function Home() {
       </div>
       {songs.length === 0 ? <p className="empty">{t.empty}</p> : (
         <>
-          {ready.length > 0 && (
-            <SetlistDownload songs={ready.map(({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }) => ({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }))} />
+          {complete.length > 0 && (
+            <SetlistDownload songs={complete.map(({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }) => ({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }))} />
           )}
           {/* SL-5: on a phone, the songs that open come first. Each width shows one of the two layouts. */}
           <div className="flex flex-col gap-9 sm:hidden">
@@ -43,7 +45,14 @@ export default async function Home() {
                         <span className="min-w-0 flex-1">
                           <strong>{s.title}</strong>
                           <span className="block truncate text-[14px] text-fg-muted">{[s.artist, s.key].filter(Boolean).join(' · ')}</span>
-                          <span className="sr-only">{t.statusName[s.status]}</span>
+                          {s.status === 'partial' ? (
+                            <span className="song-status mt-1 max-w-full" data-status="partial">
+                              <span className="sr-only">{t.statusName.partial}</span>
+                              <span className="truncate">{songProblem(s)}</span>
+                            </span>
+                          ) : (
+                            <span className="sr-only">{t.statusName[s.status]}</span>
+                          )}
                         </span>
                         {s.openThreads > 0 && (
                           <span role="img" aria-label={t.openComments(s.openThreads)} className={`flex items-center gap-1 text-[13px] ${s.hasUnseen ? 'font-semibold text-accent' : 'text-fg-muted'}`}>
@@ -83,13 +92,13 @@ export default async function Home() {
           </div>
           <ol className="max-sm:hidden">
             {songs.map((s) => {
-              const online = s.status === 'online';
+              const opens = songOpens(s.status);
               const cells = (
                 <>
                   <span className="font-mono text-xs text-fg-subtle">{String(s.setlistPosition).padStart(2, '0')}</span>
                   <span className="min-w-0">
                     <strong className="block break-words">{s.title}</strong>
-                    {!online && <span className={`block break-words text-[13px] ${s.status === 'error' ? 'text-danger' : 'text-fg-muted'}`}>{songProblem(s)}</span>}
+                    {s.status !== 'online' && <span className={`block break-words text-[13px] ${s.status === 'error' ? 'text-danger' : 'text-fg-muted'}`}>{songProblem(s)}</span>}
                   </span>
                   <span className="min-w-0 break-words text-fg-muted">{s.artist}</span>
                   <span className="song-status" data-status={s.status}>{t.statusName[s.status]}</span>
@@ -107,7 +116,7 @@ export default async function Home() {
               );
               return (
                 <li key={s.id}>
-                  {online ? (
+                  {opens ? (
                     <Link href={`/songs/${s.slug}`} className="set-row">
                       {cells}
                       <Icon name="arrow" size={20} className="text-fg-subtle" />

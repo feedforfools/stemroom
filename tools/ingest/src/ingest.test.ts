@@ -27,7 +27,7 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
   it('finds the song folders in order', async () => {
-    expect((await songFolders(setlist)).map((f) => path.basename(f))).toEqual(['Fixture Song', 'Half Done', 'Broken Song']);
+    expect((await songFolders(setlist)).map((f) => path.basename(f))).toEqual(['Fixture Song', 'Half Done', 'Partial Song', 'Broken Song']);
   });
 
   it('ST-7: setlist.txt gives the order; a song not in it goes last, a line without a folder is an error', async () => {
@@ -93,7 +93,14 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     const half = (await runIngest(song('Half Done'), { dryRun: true })).manifest;
     expect(half).toMatchObject({ online: false, missing: ['Lead vocal', 'Percussion', 'tempo.mid'] });
     expect(half.tempoMidiKey).toBeUndefined();
-    expect((await runIngest(song('Broken Song'), { dryRun: true })).manifest).toMatchObject({ online: true, missing: ['Drums'] });
+    expect((await runIngest(song('Broken Song'), { dryRun: true })).manifest).toMatchObject({ online: true, missing: ['Drums', 'tempo.mid'] });
+  });
+
+  it('PH-5: parts that are not there yet share one mix, of all the stems so far', async () => {
+    const { manifest, summary } = await runIngest(song('Partial Song'), { dryRun: true });
+    expect(summary).toContain('Partial Song: partial, missing: Guitar, Drums');
+    expect(Object.fromEntries(manifest.practice!.map((m) => [m.without, path.basename(m.objectKey)]))).toEqual({ KEYS: 'no-keys.m4a', BASS: 'no-bass.m4a', GTR: 'full.m4a', DRUMS: 'full.m4a' });
+    expect((await runIngest(song('Broken Song'), { dryRun: true })).manifest.practice).toEqual([]); // one stem is no band
   });
 
   it('accepts a song with no files yet, and rejects a WAV that is not in the list', async () => {
@@ -108,6 +115,7 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
   it('ST-8, ST-9: one MIDI file gives the tempo, the Cues stem and the sections, and names notes without a sample', async () => {
     const dir = path.join(tmp, 'Cued');
     cpSync(song('Broken Song'), dir, { recursive: true });
+    cpSync(path.join(song('Fixture Song'), 'midi/tempo.mid'), path.join(dir, 'midi/tempo.mid'));
     writeFileSync(path.join(dir, 'song.yaml'), 'stems: [Bass]\n');
     mkdirSync(path.join(tmp, '_cues'));
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=1000:duration=0.2', path.join(tmp, '_cues', '48 VERSE.wav')]);

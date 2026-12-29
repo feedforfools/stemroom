@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter } from 'next/navigation';
 import { createEngine, estimateDecodedBytes, gates, loadAudioBytes } from '@stemroom/engine';
 import type { MasterAnalysis, ChannelId, ChannelParams, EngineState, LoadInput } from '@stemroom/engine';
-import { defaultMix, MixStateV1, SLOT_COLORS } from '@stemroom/shared';
-import type { InstrumentRole, SignedUrls, SongManifest, TrackSlot } from '@stemroom/shared';
+import { defaultMix, missingStems, MixStateV1, SLOT_COLORS, TrackSlot } from '@stemroom/shared';
+import type { InstrumentRole, SignedUrls, SongManifest } from '@stemroom/shared';
 import { createTimeline } from '@stemroom/tempo';
 import { en } from '@/i18n/en';
 import CommentMarkers from '../comments/CommentMarkers.tsx';
@@ -14,7 +14,7 @@ import CommentPanel from '../comments/CommentPanel.tsx';
 import type { BandMember } from '../comments/types.ts';
 import { useCollapsed } from '../comments/useCollapsed.ts';
 import { useCommentPanel } from '../comments/useCommentPanel.ts';
-import ChannelStrip from './ChannelStrip.tsx';
+import ChannelStrip, { MissingStrip } from './ChannelStrip.tsx';
 import { VFader } from './Controls.tsx';
 import Icon from '../ui/Icon.tsx';
 import { posFromDb } from './taper.ts';
@@ -74,6 +74,7 @@ export default function SongPlayer({
   members,
   memberId,
   isAdmin,
+  practiceView,
 }: {
   manifest: SongManifest;
   memberRoles: InstrumentRole[];
@@ -81,11 +82,20 @@ export default function SongPlayer({
   members: BandMember[]; // all members, inactive too (AUTH-6)
   memberId: string;
   isAdmin: boolean;
+  practiceView: boolean; // PH-1: this phone has the practice player for this song
 }) {
   const router = useRouter();
   const slug = manifest.slug;
   const [engine] = useState(() => createEngine({ maxParallelDecodes: isTouch() ? 2 : 4 })); // NFR-3
   const timeline = useMemo(() => createTimeline(manifest.tempoMap, manifest.tempoOffsetSec), [manifest]);
+  // All the stems that the song needs, in their final order
+  const rows = useMemo(() => {
+    const missing = missingStems(manifest.missing, manifest.tracks.map((x) => x.slot));
+    return [
+      ...manifest.tracks.map((x) => ({ slot: x.slot, name: x.displayName, position: x.position, track: x })),
+      ...missing.map((x) => ({ slot: x.slot, name: x.displayName, position: TrackSlot.options.indexOf(x.slot), track: null })),
+    ].sort((a, b) => a.position - b.position);
+  }, [manifest]);
   const defaults = useMemo(() => defaultMix(manifest.tracks, memberRoles), [manifest, memberRoles]);
 
   const [mix, setMix] = useState<MixStateV1>(defaults);
@@ -569,7 +579,7 @@ export default function SongPlayer({
       <ChannelStrip
         key={id}
         id={id}
-        index={x ? manifest.tracks.indexOf(x) + 1 : null}
+        index={x ? rows.findIndex((r) => r.track === x) + 1 : null}
         name={name}
         color={x ? trackColor(x) : '#a1a1aa'}
         gainDb={p.gainDb}
@@ -590,6 +600,8 @@ export default function SongPlayer({
       />
     );
   };
+  const rowOf = (r: (typeof rows)[number], variant: 'header' | 'strip') =>
+    r.track ? stripOf(r.slot, variant) : <MissingStrip key={r.slot} index={rows.indexOf(r) + 1} name={r.name} variant={variant} />;
   const sheetName = manifest.tracks.find((x) => x.slot === sheet)?.displayName ?? '';
   const canRender = engineState === 'ready' || engineState === 'playing' || engineState === 'paused' || engineState === 'counting';
   const notices = (
@@ -646,7 +658,7 @@ export default function SongPlayer({
   );
   const strips = (
     <div className="flex h-full min-h-[286px] min-w-max pointer-coarse:min-h-[345px]">
-      {manifest.tracks.map((x) => stripOf(x.slot, 'strip'))}
+      {rows.map((r) => rowOf(r, 'strip'))}
       <div role="group" aria-label={t.guideChannels} className="daw-guides">
         {stripOf('CLICK', 'strip')}
         {stripOf('COUNT', 'strip')}
@@ -667,6 +679,7 @@ export default function SongPlayer({
     <main className="daw flex min-h-0 flex-1 flex-col overflow-hidden">
       <Transport
         title={manifest.title}
+        practiceHref={practiceView ? `/songs/${slug}` : null}
         displayRef={displayRef}
         artist={manifest.artist}
         musicKey={manifest.key}
@@ -710,11 +723,12 @@ export default function SongPlayer({
             timeline={timeline}
             durationSec={manifest.durationSec}
             peaks={peaks}
-            tracks={manifest.tracks.map((x) => ({
-              slot: x.slot,
-              color: trackColor(x),
-              audible: audible[x.slot] === 1,
-              strip: stripOf(x.slot, 'header'),
+            tracks={rows.map((r) => ({
+              slot: r.slot,
+              color: r.track ? trackColor(r.track) : '',
+              audible: audible[r.slot] === 1,
+              strip: rowOf(r, 'header'),
+              missing: !r.track,
             }))}
             overviewRef={overviewRef}
             playheadRef={playheadRef}

@@ -15,8 +15,6 @@ test.describe('phone layout', () => {
   test('the transport stays visible after scrolling', async ({ page }) => {
     const play = page.getByRole('button', { name: 'Play', exact: true });
     await expect(play).toBeInViewport();
-    await page.mouse.move(200, 500);
-    await page.mouse.wheel(0, 1500);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect(play).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeInViewport();

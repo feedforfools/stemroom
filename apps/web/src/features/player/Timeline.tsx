@@ -31,7 +31,7 @@ export type TimelineProps = {
   timeline: TempoTimeline;
   durationSec: number;
   peaks: Partial<Record<TrackSlot, Int8Array>>;
-  tracks: { slot: TrackSlot; color: string; audible: boolean; strip: ReactNode }[];
+  tracks: { slot: TrackSlot; color: string; audible: boolean; strip: ReactNode; missing: boolean }[]; // missing: a place without audio
   overviewRef: RefObject<HTMLDivElement | null>;
   playheadRef: RefObject<HTMLDivElement | null>; // the lanes element; SongPlayer's frame loop sets its --ph (px)
   widthRef: RefObject<number>; // lane width in px, kept current for SongPlayer's frame loop
@@ -419,7 +419,7 @@ export default function Timeline({ timeline, durationSec, tracks, peaks, overvie
 
             {renderLane('global', null, <GridLane beats={beats} durationSec={durationSec} colors={colors} />, 'h-7')}
             {tracks.map((tr) =>
-              renderLane(tr.slot, tr.slot, <Waveform peaks={peaks[tr.slot] ?? null} color={tr.color} audible={tr.audible} beats={beats} durationSec={durationSec} colors={colors} />),
+              tr.missing ? <TimelineLane key={tr.slot} className={`${ROW} daw-lane-missing`} overlay={laneOverlay(tr.slot, width)} /> : renderLane(tr.slot, tr.slot, <Waveform peaks={peaks[tr.slot] ?? null} color={tr.color} audible={tr.audible} beats={beats} durationSec={durationSec} colors={colors} />),
             )}
             {shown && (
               <div

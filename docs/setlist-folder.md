@@ -50,7 +50,7 @@ The folder name is the title. A new folder name makes a new song, without the ol
 ## song.yaml
 
 ```yaml
-online: false                # true = the band can open it
+online: false                # true = the band can open it, also while stems are missing
 stems: [lv, bv1, keys, guitar, drums, bass, bt]
 artist: Someone              # the rest is optional
 key: F#m
@@ -62,9 +62,10 @@ transposeSemitones: -2
 | | `online: false` | `online: true` |
 | --- | --- | --- |
 | All files there | Offline | **Online** |
-| Something missing | Offline, "Waiting for: Bass" | **Error**, "Missing: Bass" |
+| A stem or a cue sample missing | Offline, "Waiting for: Bass" | **Partial**, "Waiting for: Bass" |
+| No tempo, or no stem at all | Offline, "Waiting for: tempo.mid" | **Error**, "Missing: tempo.mid" |
 
-Only online songs open.
+Online and partial songs open. A partial song plays the stems that are there and shows a place for the others. When you add a stem, run the command again. The phone player needs at least two stems; before that, a phone opens the mixer.
 
 ## Stems
 

@@ -13,6 +13,7 @@ import {
   rulerBox,
   signInAs,
   SONG_SEC,
+  SONG_SLUG,
   SONG_TITLE,
   waitReady,
   withMixer,
@@ -34,6 +35,7 @@ test('flow 2: pick a member; the setlist shows the fixture song; waveforms show 
   await expect(page.getByRole('heading', { name: 'Setlist' })).toBeVisible();
   await page.getByRole('link', { name: new RegExp(SONG_TITLE) }).click();
   await expect(page).toHaveURL(/\/songs\/fixture-song$/);
+  if (isPhone(page)) await page.goto(`/songs/${SONG_SLUG}?mixer=1`); // phones open the practice view first
 
   // Waveforms first: the lane canvases are there while the audio is still loading (or just loaded).
   const canvases = page.locator('canvas[data-stem]'); // LV, KEYS, BASS, DRUMS

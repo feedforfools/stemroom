@@ -1,8 +1,8 @@
-import type { PracticeMix, SongListItem, SongManifest } from '@stemroom/shared';
+import { type PracticeMix, type SongListItem, type SongManifest, songStatus, type TrackSlot } from '@stemroom/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { getDb } from './db/index.ts';
 import { comments, member_song_visits, songs, tracks } from './db/schema.ts';
-import { cacheKey, songStatus, trackDto } from './dto.ts';
+import { cacheKey, trackDto } from './dto.ts';
 import { signGet, URL_TTL_SEC } from './r2.ts';
 
 export async function listSongs(memberId: string | null): Promise<SongListItem[]> {
@@ -31,7 +31,7 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
   const files = await db
     .select({
       songId: tracks.song_id,
-      count: sql<number>`count(*)::int`,
+      slots: sql<TrackSlot[]>`array_agg(${tracks.slot}::text)`,
       bytes: sql<number>`sum(${tracks.bytes})::float8`,
       flacBytes: sql<number | null>`case when bool_and(${tracks.flac_bytes} is not null) then sum(${tracks.flac_bytes})::float8 end`,
       wavBytes: sql<number | null>`case when bool_and(${tracks.wav_bytes} is not null) then sum(${tracks.wav_bytes})::float8 end`,
@@ -50,7 +50,7 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
     setlistPosition: s.setlist_position,
     openThreads: bySong.get(s.id)?.open ?? 0,
     hasUnseen: bySong.get(s.id)?.unseen ?? false,
-    status: songStatus(s, filesOf.get(s.id)?.count ?? 0),
+    status: songStatus(s.is_online, s.missing, filesOf.get(s.id)?.slots ?? []),
     missing: s.missing,
     bytes: filesOf.get(s.id)?.bytes ?? 0,
     flacBytes: filesOf.get(s.id)?.flacBytes ?? null,
@@ -82,7 +82,7 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
     notes: song.notes,
     durationSec: song.duration_sec,
     revision: song.revision,
-    status: songStatus(song, rows.length),
+    status: songStatus(song.is_online, song.missing, rows.map((t) => t.slot)),
     missing: song.missing,
     tempoMap: song.tempo_map,
     tempoOffsetSec: song.tempo_offset_sec,

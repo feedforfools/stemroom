@@ -73,12 +73,14 @@ describe('API-4 import', () => {
     expect((await trackRows(songId))[0]).toMatchObject({ flac_key: null, flac_bytes: null, wav_bytes: null });
   });
 
-  it('SL-4: offline, then switched on with a stem missing, then complete', async () => {
+  it('SL-4: offline, then switched on without a tempo, then with a stem missing, then complete', async () => {
     const status = async () => (await listSongs(null)).map((s) => [s.status, s.missing, s.bytes]);
     await importSong(db, testManifest('dream', [], { online: false, missing: ['LV', 'BASS'], tempoMidiKey: undefined }));
     expect(await status()).toEqual([['offline', ['LV', 'BASS'], 0]]);
-    await importSong(db, testManifest('dream', ['LV'], { missing: ['BASS'] }));
-    expect(await status()).toEqual([['error', ['BASS'], 1000]]);
+    await importSong(db, testManifest('dream', ['LV'], { missing: ['Bass', 'tempo.mid'] }));
+    expect(await status()).toEqual([['error', ['Bass', 'tempo.mid'], 1000]]);
+    await importSong(db, testManifest('dream', ['LV'], { missing: ['Bass'] }));
+    expect(await status()).toEqual([['partial', ['Bass'], 1000]]);
     await importSong(db, testManifest('dream', ['LV', 'BASS']));
     expect(await status()).toEqual([['online', [], 2000]]);
   });

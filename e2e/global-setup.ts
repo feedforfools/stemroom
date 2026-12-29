@@ -15,7 +15,7 @@ export default function globalSetup(): void {
   const local = path.join(root, 'apps/web/.env.local');
   const { ADMIN_API_TOKEN } = { ...(existsSync(local) && parseEnv(readFileSync(local, 'utf8'))), ...process.env };
   // One song at a time: a run on the whole folder would replace the real setlist.txt in the shared bucket.
-  for (const song of ['Fixture Song', 'Half Done', 'Broken Song']) {
+  for (const song of ['Fixture Song', 'Half Done', 'Partial Song', 'Broken Song']) {
     execSync(`pnpm ingest "${folder}/${song}"`, { cwd: root, stdio: 'inherit', env: { ...process.env, APP_URL: BASE_URL, ...(ADMIN_API_TOKEN && { ADMIN_API_TOKEN }) } });
   }
 }

@@ -46,6 +46,28 @@ function MuteSolo(p: ChannelStripProps) {
   );
 }
 
+// SL-4: the place of a stem that is not uploaded yet
+export function MissingStrip({ index, name, variant }: { index: number; name: string; variant: ChannelStripProps['variant'] }) {
+  if (variant === 'strip') {
+    return (
+      <div className="daw-strip flex h-full w-[92px] shrink-0 flex-col items-center gap-2 border-r border-line bg-surface pb-2 text-fg-subtle">
+        <div className="h-1 w-full bg-surface-3" />
+        <div className="w-full truncate px-1.5 text-center text-xs font-medium" title={name}>{name}</div>
+        <p className="my-auto px-2 text-center text-xs">{t.notUploaded}</p>
+      </div>
+    );
+  }
+  return (
+    <div data-missing className="daw-row daw-channel border-b border-line">
+      <div className="daw-channel-main">
+        <span className="daw-number">{String(index).padStart(2, '0')}</span>
+        <span className="daw-name truncate" title={name}>{name}</span>
+        <span className="text-xs">{t.notUploaded}</span>
+      </div>
+    </div>
+  );
+}
+
 // MIX-1, MIX-9, MIX-10
 export default function ChannelStrip(p: ChannelStripProps) {
   const download = p.onDownload && (

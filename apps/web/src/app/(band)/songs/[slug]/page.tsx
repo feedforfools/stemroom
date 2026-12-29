@@ -2,6 +2,7 @@ import { asc } from 'drizzle-orm';
 import { cookies, headers } from 'next/headers';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { songOpens } from '@stemroom/shared';
 import { songProblem } from '@/features/player/format';
 import PhonePlayer from '@/features/player/PhonePlayer';
 import SongPlayer from '@/features/player/SongPlayer';
@@ -24,7 +25,7 @@ export default async function SongPage({ params, searchParams }: { params: Promi
   ]);
   if (!manifest) notFound();
   if (!member) redirect('/who');
-  if (manifest.status !== 'online') {
+  if (!songOpens(manifest.status)) {
     const t = en.setlist;
     const error = manifest.status === 'error';
     return (
@@ -44,7 +45,8 @@ export default async function SongPage({ params, searchParams }: { params: Promi
   // PH-1: phones, not tablets. From the user agent, so the server sends the right page and a rotation does not change it.
   const phone = /iPhone|Android.+Mobile/.test((await headers()).get('user-agent') ?? '');
   const playable = manifest.practice.some((m) => manifest.tracks.some((x) => x.slot === m.without));
-  if (phone && playable && !(await searchParams).mixer) {
+  const practice = phone && playable;
+  if (practice && !(await searchParams).mixer) {
     return <PhonePlayer manifest={manifest} memberRoles={member.roles} members={band} memberId={member.id} isAdmin={!!admin} />;
   }
   return (
@@ -55,6 +57,7 @@ export default async function SongPage({ params, searchParams }: { params: Promi
       members={band}
       memberId={member.id}
       isAdmin={!!admin}
+      practiceView={practice}
     />
   );
 }
