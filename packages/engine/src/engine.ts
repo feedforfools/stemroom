@@ -18,8 +18,12 @@ type Chan = {
   levels: Float32Array<ArrayBuffer>;
   buffer: AudioBuffer | null; // null for COUNT (rendered per start)
   source: AudioBufferSourceNode | null;
+  slice: Slice | null; // what `source` plays, when that is not the whole buffer
+  previous: AudioBufferSourceNode | null; // plays until `source` takes over
   params: ChannelParams;
 };
+// EN-21, Firefox: a copy of a part of a channel that still fills.
+type Slice = { startsAt: number; startSec: number; until: number }; // until: song time where its audio ends
 type EngineEvent = Parameters<Engine['on']>[0];
 type NavigatorWithAudioSession = Navigator & { audioSession?: { type: string } };
 
@@ -30,6 +34,8 @@ const PIECE = 430; // EN-21: frames, 10 s
 const PREROLL = 6; // extra frames before a piece: the decoder needs one, and may leave some out at the start
 const POSTROLL = 4; // and after it
 const START_AHEAD = 5; // seconds that must be there before the song starts
+const SLICE = 30; // seconds
+const SWAP_LEAD = 1; // seconds between the order to swap a slice and the swap; must be longer than any block of the main thread
 
 // Runs fn over items with at most `limit` in flight.
 async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
@@ -165,8 +171,7 @@ class EngineImpl implements Engine {
         this.persistRequested = true;
         void navigator.storage?.persist?.(); // EN-15
       }
-      // Firefox copies a buffer when it starts to play, so it would not hear the later pieces.
-      if (input.inPieces && ctx.sampleRate === 44100 && !navigator.userAgent.includes('Firefox')) {
+      if (input.inPieces && ctx.sampleRate === 44100) {
         await this.loadInPieces(input, id);
         return;
       }
@@ -341,14 +346,63 @@ class EngineImpl implements Engine {
           this.waiting = false;
           this.startSongSources(this.now() + START_DELAY, this.offset);
         }
-      } else if (!this.isLoaded(this.positionNoLatency(), 0.3)) {
+      } else if (!this.isLoaded(this.positionNoLatency(), 0.3) || !this.renewSlices()) {
         const pos = Math.min(this.durationSec, this.positionNoLatency());
         this.stopSources();
         this.offset = pos;
         this.waiting = true;
       }
     }
-    if (this.missing.size === 0 && !this.waiting) clearInterval(this.watcher);
+    if (this.missing.size === 0 && !this.waiting && !this.hasSlices()) clearInterval(this.watcher);
+  }
+
+  private hasSlices() {
+    return [...this.chans.values()].some((c) => c.slice);
+  }
+
+  // Firefox takes the samples of a buffer when it starts to play, so it would not hear the later pieces. There a channel
+  // that still fills plays a copy of what it has.
+  private cutSlice(c: Chan, buffer: AudioBuffer, when: number, offset: number): { buffer: AudioBuffer; from: number } | null {
+    const isMissing = this.missing.get(c.id);
+    if (!isMissing || !navigator.userAgent.includes('Firefox')) return null;
+    const loop = this.activeLoop();
+    const start = loop?.startSec ?? offset;
+    const end = Math.min(this.durationSec, loop?.endSec ?? offset + SLICE);
+    const firstMissing = (sec: number) => {
+      while (sec < end && !isMissing(sec)) sec += 0.1;
+      return Math.min(end, sec - 0.1);
+    };
+    const whole = firstMissing(start) > end - 0.1 && !isMissing(end - 0.001);
+    const until = whole && (loop || end === this.durationSec) ? Infinity : firstMissing(offset);
+    c.slice = { startsAt: when, startSec: offset, until };
+
+    const rate = buffer.sampleRate;
+    const first = Math.min(buffer.length - 1, Math.floor(start * rate));
+    const last = Math.min(buffer.length, Math.max(first + 1, Math.ceil(end * rate)));
+    const part = (this.ctx as AudioContext).createBuffer(buffer.numberOfChannels, last - first, rate);
+    for (let i = 0; i < buffer.numberOfChannels; i++) part.copyToChannel(buffer.getChannelData(i).subarray(first, last), i);
+    return { buffer: part, from: first / rate };
+  }
+
+  // Swaps each slice for a newer one before it ends, and for the whole buffer when that is full. False = too late for one of them.
+  private renewSlices(): boolean {
+    for (const c of this.chans.values()) {
+      if (!c.slice || this.now() < c.slice.startsAt) continue;
+      const { startSec, until } = c.slice;
+      const pos = this.positionNoLatency();
+      const isMissing = this.missing.get(c.id);
+      const wrapped = until !== Infinity && pos < startSec - 0.01; // the loop went back to a part that may be old
+      const left = until - pos;
+      if (isMissing && !wrapped && (left > SWAP_LEAD * 2 || isMissing(until + 0.2))) continue;
+      if (wrapped || left < SWAP_LEAD + 0.2) return false;
+      const old = c.source as AudioBufferSourceNode;
+      const when = this.now() + SWAP_LEAD;
+      this.startSource(c, when, this.rawPositionAt(when));
+      old.onended = () => old.disconnect();
+      old.stop(when);
+      c.previous = old;
+    }
+    return true;
   }
 
   isWaiting() {
@@ -400,6 +454,8 @@ class EngineImpl implements Engine {
       levels: new Float32Array(analyser.fftSize),
       buffer,
       source: null,
+      slice: null,
+      previous: null,
       params: { gainDb: 0, pan: 0, mute: false, solo: false },
     });
   }
@@ -436,31 +492,34 @@ class EngineImpl implements Engine {
   }
 
   // New source for a channel, wired and loop-configured; not started yet.
-  private makeSource(c: Chan, buffer: AudioBuffer): AudioBufferSourceNode {
+  private makeSource(c: Chan, buffer: AudioBuffer, from: number): AudioBufferSourceNode {
     const src = (this.ctx as AudioContext).createBufferSource();
     src.buffer = buffer;
     src.connect(c.fader);
-    this.configureLoop(src);
+    this.configureLoop(src, from);
     return src;
   }
 
-  private configureLoop(src: AudioBufferSourceNode) {
+  // `from`: the song time where the buffer of the source starts
+  private configureLoop(src: AudioBufferSourceNode, from = 0) {
     const loop = this.activeLoop();
     if (loop) {
-      src.loopStart = loop.startSec;
-      src.loopEnd = loop.endSec;
+      src.loopStart = loop.startSec - from;
+      src.loopEnd = loop.endSec - from;
     }
     src.loop = loop !== null;
   }
 
   private startSource(c: Chan, when: number, offset: number) {
     if (!c.buffer) return;
-    const src = this.makeSource(c, c.buffer);
+    c.slice = null;
+    const { buffer, from } = this.cutSlice(c, c.buffer, when, offset) ?? { buffer: c.buffer, from: 0 };
+    const src = this.makeSource(c, buffer, from);
     if (c.id === 'CLICK') {
       const gen = this.generation;
       src.onended = () => this.onSongEnded(gen);
     }
-    src.start(when, offset);
+    src.start(when, offset - from);
     c.source = src;
   }
 
@@ -490,7 +549,8 @@ class EngineImpl implements Engine {
     this.countSource = null;
     for (const c of this.chans.values()) {
       this.stopSource(c.source);
-      c.source = null;
+      this.stopSource(c.previous);
+      c.source = c.previous = c.slice = null;
     }
   }
 
@@ -605,12 +665,21 @@ class EngineImpl implements Engine {
     if (!this.running() || !this.ctx) return;
     if (p === null) {
       // counting: sources have not started yet, so only their loop settings change
-      for (const c of this.chans.values()) if (c.source) this.configureLoop(c.source);
+      for (const c of this.chans.values()) {
+        if (c.slice) {
+          this.stopSource(c.source);
+          this.startSource(c, this.anchorCtxTime, this.anchorOffset);
+        } else if (c.source) this.configureLoop(c.source);
+      }
       return;
     }
     const loop = this.activeLoop();
     if (loop && (p < loop.startSec || p >= loop.endSec)) {
       this.seek(loop.startSec);
+      return;
+    }
+    if (this.hasSlices()) {
+      this.seek(p); // ponytail: a slice may not hold the new loop, so all start again: a short gap, only in Firefox while a song loads
       return;
     }
     for (const c of this.chans.values()) if (c.source) this.configureLoop(c.source);
@@ -621,10 +690,11 @@ class EngineImpl implements Engine {
   setLoop(region: Loop | null): void {
     const p = this.currentRaw();
     this.loop = region;
-    this.applyLoopChange(p);
+    if (this.loopEnabled) this.applyLoopChange(p);
   }
 
   setLoopEnabled(on: boolean): void {
+    if (on === this.loopEnabled) return;
     const p = this.currentRaw();
     this.loopEnabled = on;
     this.applyLoopChange(p);
