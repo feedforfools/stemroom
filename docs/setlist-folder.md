@@ -21,6 +21,8 @@ My Setlist/
     wav/
       lv.wav
       bass.wav
+    cues/             optional: recorded cues of this song
+      choir-cues.wav
     aac/              made for you, do not edit
     practice/         made for you: the mixes for the phone player
   Next Song/
@@ -122,6 +124,12 @@ The mapping is the file name: `48 VERSE.m4a` plays on MIDI note 48. The numbers 
 To add a cue, put a file with a free number in `_cues/` (WAV, AIFF, MP3 or M4A): 57 to 59 for a part, 66 or higher for anything else. The text after the number is the section name. The samples are shared by all songs. The command mixes them into one "Cues" track, with its own volume and mute. Velocity and note length do not matter. A note with no sample shows as "cue sample 40" in the missing list.
 
 After you change a sample, run the command again.
+
+### Recorded cues of one song
+
+For a cue that does not come from the MIDI file, such as the notes for a choir that starts a cappella, make a folder `cues/` in the song folder and put the audio file in it, with any name (WAV, AIFF, MP3 or M4A). It starts at the same point as the WAVs in `wav/`, so for a cue later in the song, export it from bar 1. The command mixes it into the "Cues" track, together with the MIDI cues. More than one file is fine.
+
+A `wav/cues.wav` replaces the whole "Cues" track, so the files in `cues/` do not play then.
 
 ## Click
 

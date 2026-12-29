@@ -16,6 +16,7 @@ const ENV_VARS = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', '
 const USAGE = `Usage: pnpm ingest <setlist folder or song folder> [--dry-run] [--keep-temp] [--help]`;
 const CUES = SLOT_DEFAULT_NAMES.CUES;
 const CUES_DIR = '_cues';
+const SONG_CUES_DIR = 'cues';
 const NOT_A_PART: TrackSlot[] = ['BACKING', 'CUES']; // nobody practises without these
 const CUE_FILES = /\.(wav|aiff?|mp3|m4a)$/i;
 
@@ -62,9 +63,9 @@ async function cueSamples(dir: string): Promise<Map<number, CueSample>> {
   }));
 }
 
-/** ST-8: one mono WAV with a sample at each note. Notes without a sample stay silent. */
+/** ST-8: one mono WAV with a sample at each note, and the song's own recordings from the start. Notes without a sample stay silent. */
 // ponytail: velocity and note length are ignored, and a tempo offset set in the admin does not move the cues.
-async function renderCues(notes: { tick: number; note: number }[], samples: Map<number, CueSample>, map: TempoMap, durationSec: number, raw: string, out: string): Promise<void> {
+async function renderCues(notes: { tick: number; note: number }[], samples: Map<number, CueSample>, recordings: string[], map: TempoMap, durationSec: number, raw: string, out: string): Promise<void> {
   const timeline = createTimeline(map);
   const audio = new Map<number, Float32Array>();
   for (const note of new Set(notes.map((n) => n.note))) {
@@ -75,6 +76,7 @@ async function renderCues(notes: { tick: number; note: number }[], samples: Map<
     const sample = audio.get(note);
     return sample ? [{ sec: timeline.secondsAt(tick), sample }] : [];
   });
+  for (const file of recordings) cues.push({ sec: 0, sample: await decodeF32(file, 1) });
   await fs.writeFile(raw, mixCues(cues, durationSec, 44100));
   await writeMonoWav(raw, out);
 }
@@ -99,8 +101,9 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const midiFile = midis[0];
   const midi = midiFile ? await fs.readFile(midiFile) : undefined;
   const { notes, hasTempo, hasMeter } = midi ? midiInfo(midi) : { notes: [], hasTempo: false, hasMeter: false };
+  const recordings = [...(await filesIn(path.join(folder, SONG_CUES_DIR), CUE_FILES)).values()];
   const cueStem = stems.find((s) => s.slot === 'CUES');
-  if (!cueStem && (notes.length || wavs.has(nameKey(CUES)))) stems.push({ name: CUES, displayName: CUES, slot: 'CUES' });
+  if (!cueStem && (notes.length || recordings.length || wavs.has(nameKey(CUES)))) stems.push({ name: CUES, displayName: CUES, slot: 'CUES' });
   const unknown = [...wavs].filter(([k]) => !stems.some((s) => nameKey(s.name) === k)).map(([, f]) => path.basename(f));
   if (unknown.length) throw new Error(`not in the stems list of song.yaml: ${unknown.join(', ')}`);
   await checkTools();
@@ -127,10 +130,11 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
     const samples = await cueSamples(path.join(path.dirname(path.resolve(folder)), CUES_DIR));
     const sections = sectionsFromCues(notes, tempoMap, (n) => samples.get(n)?.name ?? `Cue ${n}`);
     if (sections.length) tempoMap.markers = sections; // without part cues, the markers of the file stay
-    if (notes.length && hasTempo && longestSec > 0 && !wavs.has(nameKey(CUES))) {
+    const timed = hasTempo ? notes : []; // without a tempo, nobody knows when a note plays
+    if ((timed.length || recordings.length) && longestSec > 0 && !wavs.has(nameKey(CUES))) {
       const out = path.join(tmp, 'cues.wav');
-      await renderCues(notes, samples, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
-      const noSample = [...new Set(notes.map((n) => n.note))].filter((n) => !samples.has(n)).sort((a, b) => a - b);
+      await renderCues(timed, samples, recordings, tempoMap, longestSec, path.join(tmp, 'cues.f32'), out);
+      const noSample = [...new Set(timed.map((n) => n.note))].filter((n) => !samples.has(n)).sort((a, b) => a - b);
       missing.push(...noSample.map(missingCueSample));
       wavs.set(nameKey(CUES), out);
       probes.set(nameKey(CUES), await probe(out));

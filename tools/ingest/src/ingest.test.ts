@@ -144,6 +144,22 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     const loud = (sec: number) => audio.subarray(Math.round(sec * 44100), Math.round((sec + 0.1) * 44100)).some((v) => Math.abs(v) > 0.05);
     expect([9.45, 9.6, 9.9, 10.45, 10.6, 11].map(loud)).toEqual([false, true, false, false, true, false]);
 
+    // a recording of the song itself plays from the start, next to the MIDI cues; also without a tempo
+    mkdirSync(path.join(dir, 'cues'));
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=440:duration=0.2,adelay=2000', '-ac', '2', path.join(dir, 'cues', 'choir.wav')]);
+    const recorded = async () => {
+      const run = await runIngest(dir, { dryRun: true, keepTemp: true });
+      const at = /temp dir kept: (.+)$/m.exec(run.summary)![1]!;
+      const got = await decodeF32(path.join(at, 'cues.wav'), 1);
+      rmSync(at, { recursive: true, force: true });
+      const heard = [1.8, 2.05, 9.6].map((sec) => got.subarray(Math.round(sec * 44100), Math.round((sec + 0.1) * 44100)).some((v) => Math.abs(v) > 0.05));
+      return { heard, missing: run.manifest.missing };
+    };
+    expect(await recorded()).toEqual({ heard: [false, true, true], missing: ['cue sample 40'] });
+    write('Any name.mid', cueNotes(0));
+    expect(await recorded()).toEqual({ heard: [false, true, false], missing: ['tempo in tempo.mid'] });
+    rmSync(path.join(dir, 'cues'), { recursive: true });
+
     write('Any name.mid', cueNotes(0)); // exported without the tempo track: say so, do not guess
     expect((await runIngest(dir, { dryRun: true })).manifest).toMatchObject({ missing: ['Cues', 'tempo in tempo.mid'] });
   });

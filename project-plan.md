@@ -494,11 +494,12 @@ My Setlist/
     song.yaml
     midi/                    tempo.mid: one MIDI file with tempo and cues
     wav/                     lv.wav, keys.wav, bass.wav, …
+    cues/                    optional: recorded cues, from the start of the song
     aac/                     made by the CLI
 ```
 
 - **ST-7 (MUST)**: `setlist.txt` gives the order: one song folder name per line. A folder that is not in it goes last, with a warning; a line without a folder stops the import. The folder name gives the title and the slug. `song.yaml` lists the stems that the song needs, and `online: true` switches it on. A WAV has the name of its stem. Standard names (`drums`, `bass`, `guitar`, `keys`, `lv`, `bv1`, `bv2`, `bt`) have fixed slots, and the player shows their long name (section 1); two other names are possible (`SPARE1`, `SPARE2`). A WAV that is not in the list stops the import of that song. A stem that is not there yet is reported as missing (SL-4).
-- **ST-8 (SHOULD)**: The one MIDI file of a song holds the tempo, the time signatures and one note per cue. A file without a tempo event is reported as missing (SL-4). The CLI plays the sample whose file name starts with that MIDI note number and writes one mono "Cues" stem, on the tempo map of the same file. A `wav/Cues.wav` is used in its place when it is there.
+- **ST-8 (SHOULD)**: The one MIDI file of a song holds the tempo, the time signatures and one note per cue. A file without a tempo event is reported as missing (SL-4). The CLI plays the sample whose file name starts with that MIDI note number and writes one mono "Cues" stem, on the tempo map of the same file. The audio files in the song's own `cues/` folder are mixed into it from the start of the song. A `wav/Cues.wav` is used in its place when it is there.
 - **ST-9 (MUST)**: Part cues (notes 47–59) make the markers of the tempo map, named after the sample file. A part starts on the first bar line after its cue and the count (notes 29–36) that follows it. If the first part cue is not INTRO, a section INTRO starts at bar 1. If there are no part cues, the marker events of the file are used.
 
 Export rule for the admin: export all stems and MIDI from the same DAW start point. Then song time 0 = MIDI tick 0 and `tempo_offset_sec` stays 0.
