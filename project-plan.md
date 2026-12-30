@@ -164,7 +164,7 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **DL-5 (SHOULD)**: "All stems" makes a ZIP in the browser (with `fflate`) of all track files, as M4A, WAV or FLAC.
 - **DL-6 (MUST)**: The song page has one "Download" menu: my mix (DL-2), all stems (DL-5) and each stem, with a choice of M4A, WAV or FLAC for the stems. R2 holds the source as FLAC, which loses nothing. For a WAV, the browser converts the FLAC and checks the hash of the samples (tag `PCM_SHA256`), so the audio is exactly that of the source; the download fails if it is not. Both are for downloads only: playback always uses the compressed file.
 - **DL-7 (MUST)**: The setlist has a "Stems" menu: all online songs, or one, as M4A, WAV or FLAC. It makes one ZIP per song, one after the other, because a whole WAV setlist does not fit in browser memory.
-- **DL-8 (SHOULD)**: A song can have one lyrics PDF, `lyrics.pdf` in its folder. The setlist has a "Lyrics" menu: the PDF of each song that opens, or all in one ZIP. The song page has a "Lyrics" button, disabled while the song has none. Missing lyrics never change the status of a song (SL-4). The file name is `<Song title> - Lyrics.pdf`.
+- **DL-8 (SHOULD)**: A song can have one lyrics PDF, `lyrics.pdf` in its folder. The setlist has a "Lyrics" menu: the PDF of each song that has one, offline songs too, or all in one ZIP. Only the originals get lyrics, not the covers. The song page has a "Lyrics" button, disabled while the song has none. Missing lyrics never change the status of a song (SL-4). The file name is `<Song title> - Lyrics.pdf`.
 
 ### Comments (CM)
 

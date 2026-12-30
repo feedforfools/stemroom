@@ -164,14 +164,15 @@ const song = (folder: string, yaml: string, slots: string[], tempo = true) => {
 };
 song('Fixture Song', 'online: true\nartist: Stemroom\nkey: C\nstems: [lv, keys, bass, drums]\n', ['LV', 'KEYS', 'BASS', 'DRUMS']);
 // ponytail: no xref table; readers repair that, and the tests only compare bytes
-writeFileSync(join(setlist, 'Fixture Song', 'lyrics.pdf'), `%PDF-1.4
+const lyrics = `%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj
 trailer<</Root 1 0 R>>
 %%EOF
-`);
+`;
 song('Half Done', 'artist: Stemroom\nstems: [lv, bass, Percussion]\n', ['BASS'], false);
+for (const s of ['Fixture Song', 'Half Done']) writeFileSync(join(setlist, s, 'lyrics.pdf'), lyrics);
 song('Partial Song', 'online: true\nartist: Stemroom\nstems: [keys, guitar, drums, bass]\n', ['KEYS', 'BASS']);
 song('Broken Song', 'online: true\nartist: Stemroom\nstems: [bass, drums]\n', ['BASS'], false);
 writeFileSync(join(setlist, 'setlist.txt'), 'Fixture Song\nHalf Done\nPartial Song\nBroken Song\n'); // not in name order

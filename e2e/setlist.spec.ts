@@ -60,7 +60,7 @@ test('DL-7: the setlist downloads as one ZIP per online song, M4A, WAV or FLAC',
   expect(sizes[2]!).toBeLessThan(sizes[1]!);
 });
 
-test('DL-8: the lyrics of one song or all of them download; a song without lyrics says so', async ({ page }) => {
+test('DL-8: the lyrics of one song or all of them download; offline songs too, songs without lyrics are not listed', async ({ page }) => {
   const source = readFileSync(new URL('../fixtures/out/setlist/Fixture Song/lyrics.pdf', import.meta.url));
   const save = async (click: () => Promise<void>) => {
     const download = page.waitForEvent('download');
@@ -72,14 +72,14 @@ test('DL-8: the lyrics of one song or all of them download; a song without lyric
   const open = () => page.getByRole('button', { name: 'Lyrics', exact: true }).click();
 
   await open();
-  await expect(menu).toContainText('Partial SongNo lyrics yet');
+  await expect(menu.getByRole('link')).toHaveText([/^Fixture Song/, /^Half Done/]); // Half Done is offline
   const one = await save(() => menu.getByRole('link', { name: /^Fixture Song/ }).click());
   expect(one.name).toBe('Fixture Song - Lyrics.pdf');
   expect(one.bytes.equals(source)).toBe(true);
   await open();
   const all = await save(() => menu.getByRole('button', { name: /^All lyrics/ }).click());
   expect(all.name).toBe('Setlist - Lyrics.zip');
-  expect(all.bytes.includes('01 Fixture Song - Lyrics.pdf') && all.bytes.includes(source)).toBe(true);
+  expect(all.bytes.includes('01 Fixture Song - Lyrics.pdf') && all.bytes.includes('02 Half Done - Lyrics.pdf') && all.bytes.includes(source)).toBe(true);
 
   await page.goto('/songs/fixture-song?mixer=1');
   const daw = await save(() => page.getByRole('link', { name: 'Download the lyrics (PDF)' }).click());

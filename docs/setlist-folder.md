@@ -90,7 +90,7 @@ You do not make compressed files: the command makes AAC (256 kbps stereo, 128 kb
 
 ## Lyrics
 
-One PDF per song, `lyrics.pdf`, in the song folder next to `song.yaml`. The band downloads it from the setlist and from the song page. A song without it is not partial; the buttons say "No lyrics yet". The summary after the import shows `lyrics: yes` or `lyrics: none`. To take the lyrics away, delete the file and run the command again.
+One PDF per song, `lyrics.pdf`, in the song folder next to `song.yaml`. Only the originals need one. The band downloads it from the setlist, also while the song is offline, and from the song page. A song without it is not partial: it is not in the Lyrics menu, and the button on its page is disabled. The summary after the import shows `lyrics: yes` or `lyrics: none`. To take the lyrics away, delete the file and run the command again.
 
 ## MIDI
 

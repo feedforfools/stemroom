@@ -61,11 +61,10 @@ export default function SetlistDownload({ songs, lyrics }: { songs: Song[]; lyri
 
   // DL-8: one song is a plain link in the menu; all songs are one ZIP
   async function downloadLyrics() {
-    const picked = lyrics.filter((s) => s.hasLyrics);
     const ac = new AbortController();
     abort.current = ac;
     setFailed(false);
-    const progress = (n: number) => setRun({ title: en.player.lyrics, pct: Math.floor((n / picked.length) * 100) });
+    const progress = (n: number) => setRun({ title: en.player.lyrics, pct: Math.floor((n / lyrics.length) * 100) });
     progress(0);
     try {
       const read = async function* (s: LyricsSong, i: number): Chunks {
@@ -74,7 +73,7 @@ export default function SetlistDownload({ songs, lyrics }: { songs: Song[]; lyri
         progress(i + 1);
       };
       const zip = await zipBlob(
-        picked.map((s, i) => ({ name: `${downloadName(`${String(s.setlistPosition).padStart(2, '0')} ${s.title}`, en.player.lyrics)}.pdf`, chunks: read(s, i) })),
+        lyrics.map((s, i) => ({ name: `${downloadName(`${String(s.setlistPosition).padStart(2, '0')} ${s.title}`, en.player.lyrics)}.pdf`, chunks: read(s, i) })),
       );
       saveBlob(zip, `${downloadName(t.title, en.player.lyrics)}.zip`);
     } catch {

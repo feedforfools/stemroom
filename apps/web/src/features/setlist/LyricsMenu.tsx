@@ -7,14 +7,14 @@ import { item, menuBox, placeMenu } from '../player/DownloadMenu.tsx';
 import Icon from '../ui/Icon.tsx';
 
 const t = en.setlist;
-export type LyricsSong = Pick<SongListItem, 'slug' | 'title' | 'setlistPosition' | 'hasLyrics'>;
+export type LyricsSong = Pick<SongListItem, 'slug' | 'title' | 'setlistPosition'>;
 
-// DL-8: the lyrics PDFs. A song without one stays in the list, so that everybody sees what is still to come.
+// DL-8: the songs that have a lyrics PDF. Covers have none, so these are the originals.
 export default function LyricsMenu({ songs, busy, onAll }: { songs: LyricsSong[]; busy: boolean; onAll: () => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const none = !songs.some((s) => s.hasLyrics);
+  const none = songs.length === 0;
   const close = () => menu.current?.hidePopover();
 
   return (
@@ -37,19 +37,12 @@ export default function LyricsMenu({ songs, busy, onAll }: { songs: LyricsSong[]
         >
           {t.allLyrics}
         </button>
-        {songs.map((s) =>
-          s.hasLyrics ? (
-            <a key={s.slug} href={`/api/songs/${s.slug}/lyrics`} download className={`${item} hover:bg-surface-2`} onClick={close}>
-              <span className="min-w-0 truncate">{s.title}</span>
-              <span className="shrink-0 font-mono text-xs text-fg-muted">PDF</span>
-            </a>
-          ) : (
-            <div key={s.slug} className={`${item} text-fg-subtle`}>
-              <span className="min-w-0 truncate">{s.title}</span>
-              <span className="shrink-0 text-xs">{en.player.noLyrics}</span>
-            </div>
-          ),
-        )}
+        {songs.map((s) => (
+          <a key={s.slug} href={`/api/songs/${s.slug}/lyrics`} download className={`${item} hover:bg-surface-2`} onClick={close}>
+            <span className="min-w-0 truncate">{s.title}</span>
+            <span className="shrink-0 font-mono text-xs text-fg-muted">PDF</span>
+          </a>
+        ))}
       </div>
     </>
   );
