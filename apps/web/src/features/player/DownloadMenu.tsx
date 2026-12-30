@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useRef, useState } from 'react';
+import type { ToggleEvent } from 'react';
 import { en } from '@/i18n/en';
 import Icon from '../ui/Icon.tsx';
 import { fileSize, STEM_FORMATS } from './download.ts';
@@ -8,11 +9,28 @@ import type { StemFormat, StemSizes } from './download.ts';
 import { formatBytes } from './format.ts';
 
 const t = en.player;
-const item = 'flex min-h-9 w-full items-center justify-between gap-3 rounded-[3px] px-2 text-left text-[13px] enabled:hover:bg-surface-2 disabled:opacity-40 pointer-coarse:min-h-11';
+export const item = 'flex min-h-9 w-full items-center justify-between gap-3 rounded-[3px] px-2 text-left text-[13px] enabled:hover:bg-surface-2 disabled:opacity-40 pointer-coarse:min-h-11';
+
+export const menuBox = 'panel fixed inset-auto m-0 w-[min(320px,calc(100vw-16px))] overflow-y-auto p-1.5 text-fg shadow-2xl';
+
+/** Opens the menu under its button, or above it when there is more room, with the right edges in line where the screen has room for that. */
+export function placeMenu(e: ToggleEvent<HTMLElement>, button: HTMLElement | null) {
+  const r = button?.getBoundingClientRect();
+  if (e.newState !== 'open' || !r) return;
+  const page = document.documentElement.clientWidth;
+  const below = window.innerHeight - r.bottom;
+  const up = below < 320 && r.top > below;
+  Object.assign(e.currentTarget.style, {
+    top: up ? 'auto' : `${r.bottom + 6}px`,
+    bottom: up ? `${below + r.height + 6}px` : 'auto',
+    right: `${Math.max(8, Math.min(page - r.right, page - 8 - Math.min(320, page - 16)))}px`,
+    maxHeight: `${(up ? r.top : below) - 14}px`,
+  });
+}
 
 export type DownloadMenuProps<Id extends string> = {
   items: ({ id: Id; name: string } & StemSizes)[]; // the stems of a song, or the songs of the setlist
-  text: { heading: string; all: string; noLossless: string; someLossless: string };
+  text: { button: string; heading: string; all: string; noLossless: string; someLossless: string };
   busy: boolean; // one download at a time
   onMix?: () => void; // DL-2
   onPick: (format: StemFormat, id: Id | null) => void; // null = all (DL-5, DL-7)
@@ -35,9 +53,9 @@ export default function DownloadMenu<Id extends string>({ items, text, busy, onM
 
   return (
     <>
-      <button ref={button} type="button" className="btn px-2" popoverTarget={id} aria-label={t.downloadMenu} title={t.downloadMenu}>
+      <button ref={button} type="button" className="btn px-2" popoverTarget={id} aria-label={text.button} title={text.button}>
         <Icon name="download" size={18} />
-        <span className={onMix ? 'hidden xl:inline' : ''}>{t.downloadMenu}</span>
+        <span className={onMix ? 'hidden xl:inline' : ''}>{text.button}</span>
         <Icon name="chevronRight" size={12} className="rotate-90" />
       </button>
       <div
@@ -45,18 +63,9 @@ export default function DownloadMenu<Id extends string>({ items, text, busy, onM
         id={id}
         popover="auto"
         role="group"
-        aria-label={t.downloadMenu}
-        className="panel fixed inset-auto m-0 w-[min(320px,calc(100vw-16px))] overflow-y-auto p-1.5 text-fg shadow-2xl"
-        onBeforeToggle={(e) => {
-          const r = button.current?.getBoundingClientRect();
-          if (e.newState !== 'open' || !r) return;
-          const top = r.bottom + 6;
-          Object.assign(e.currentTarget.style, {
-            top: `${top}px`,
-            right: `${Math.max(8, document.documentElement.clientWidth - r.right)}px`,
-            maxHeight: `calc(100dvh - ${top + 8}px)`,
-          });
-        }}
+        aria-label={text.button}
+        className={menuBox}
+        onBeforeToggle={(e) => placeMenu(e, button.current)}
       >
         {onMix && <button type="button" className={`${item} py-1.5`} onClick={() => run(onMix)}>
           <div>

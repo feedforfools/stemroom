@@ -15,6 +15,7 @@ import { PATCH as patchTrack } from '../app/api/admin/tracks/[id]/route.ts';
 import { GET as members } from '../app/api/members/route.ts';
 import { GET as songList } from '../app/api/songs/route.ts';
 import { GET as songGet } from '../app/api/songs/[slug]/route.ts';
+import { GET as lyricsGet } from '../app/api/songs/[slug]/lyrics/route.ts';
 import { GET as mixGet, PUT as mixPut } from '../app/api/songs/[slug]/mix/route.ts';
 import { POST as urls } from '../app/api/songs/[slug]/urls/route.ts';
 import { POST as visit } from '../app/api/songs/[slug]/visit/route.ts';
@@ -320,6 +321,26 @@ describe('MIX-6', () => {
     const [song] = await db.select().from(songs);
     const res = await call(adminMixes, '/x', { cookies: { gate, admin }, params: { id: song!.id } });
     expect(await res.json()).toEqual([{ memberId: alice.id, state: mixState(), updatedAt: expect.any(String) }]);
+  });
+});
+
+describe('DL-8', () => {
+  it('DL-8: the lyrics need the band password, redirect to a signed download, and go with a re-import without them', async () => {
+    const get = (cookies: Record<string, string>) => call(lyricsGet, '/api/songs/dream/lyrics', { cookies, params: { slug: 'dream' } });
+    await importSong(db, testManifest('dream', ['LV'], { title: "Perch\u00e9 / Don't", lyricsKey: 'dream/lyrics.pdf' }));
+    expect((await get({})).status).toBe(401);
+    const res = await get({ gate });
+    expect(res.status).toBe(302);
+    const url = new URL(res.headers.get('location')!);
+    expect(url.pathname).toMatch(/dream\/lyrics\.pdf$/);
+    expect(url.searchParams.get('response-content-disposition')).toBe(
+      `attachment; filename="Perch_ - Don't - Lyrics.pdf"; filename*=UTF-8''Perch%C3%A9%20-%20Don%27t%20-%20Lyrics.pdf`,
+    );
+    const hasLyrics = async () => ((await (await call(songGet, '/api/songs/dream', { cookies: { gate }, params: { slug: 'dream' } })).json()) as SongManifest).hasLyrics;
+    expect(await hasLyrics()).toBe(true);
+    await importSong(db, testManifest('dream', ['LV']));
+    expect(await hasLyrics()).toBe(false);
+    expect((await get({ gate })).status).toBe(404);
   });
 });
 

@@ -30,8 +30,11 @@ export default async function Home() {
       </div>
       {songs.length === 0 ? <p className="empty">{t.empty}</p> : (
         <>
-          {complete.length > 0 && (
-            <SetlistDownload songs={complete.map(({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }) => ({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }))} />
+          {ready.length > 0 && (
+            <SetlistDownload
+              lyrics={ready.map(({ slug, title, setlistPosition, hasLyrics }) => ({ slug, title, setlistPosition, hasLyrics }))}
+              songs={complete.map(({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }) => ({ slug, title, setlistPosition, bytes, flacBytes, wavBytes }))}
+            />
           )}
           {/* SL-5: on a phone, the songs that open come first. Each width shows one of the two layouts. */}
           <div className="flex flex-col gap-9 sm:hidden">

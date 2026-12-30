@@ -63,6 +63,14 @@ describe.skipIf(!ffmpegAvailable)('ingest dry run on the fixture setlist', { tim
     }
   });
 
+  it('DL-8: lyrics.pdf is optional and never counts as missing', async () => {
+    const [full, partial] = [await runIngest(song('Fixture Song'), { dryRun: true }), await runIngest(song('Partial Song'), { dryRun: true })];
+    expect([full.manifest.lyricsKey, partial.manifest.lyricsKey]).toEqual(['fixture-song/lyrics.pdf', undefined]);
+    expect(full.summary).toContain('lyrics: yes');
+    expect(partial.summary).toContain('lyrics: none');
+    expect(partial.manifest.missing).toEqual(['Guitar', 'Drums']);
+  });
+
   it('PH-2: one mix of the band without each part', async () => {
     const { manifest, summary } = await runIngest(song('Fixture Song'), { dryRun: true, keepTemp: true });
     const kept = /temp dir kept: (.+)$/m.exec(summary)![1]!;

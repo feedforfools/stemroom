@@ -44,8 +44,8 @@ test('SL-4: a partial song opens, with a place for each stem that is not there y
 test('DL-7: the setlist downloads as one ZIP per online song, M4A, WAV or FLAC', async ({ page }) => {
   const sizes: number[] = [];
   for (const format of ['M4A', 'WAV', 'FLAC']) {
-    await page.getByRole('button', { name: 'Download', exact: true }).click();
-    const menu = page.getByRole('group', { name: 'Download', exact: true });
+    await page.getByRole('button', { name: 'Stems', exact: true }).click();
+    const menu = page.getByRole('group', { name: 'Stems', exact: true });
     await menu.getByText(format, { exact: true }).click();
     await expect(menu.getByRole('button', { name: /^(Half Done|Broken Song)/ })).toHaveCount(0);
     const download = page.waitForEvent('download', { timeout: 60_000 });
@@ -58,4 +58,32 @@ test('DL-7: the setlist downloads as one ZIP per online song, M4A, WAV or FLAC',
   }
   expect(sizes[0]!).toBeLessThan(sizes[1]! / 2);
   expect(sizes[2]!).toBeLessThan(sizes[1]!);
+});
+
+test('DL-8: the lyrics of one song or all of them download; a song without lyrics says so', async ({ page }) => {
+  const source = readFileSync(new URL('../fixtures/out/setlist/Fixture Song/lyrics.pdf', import.meta.url));
+  const save = async (click: () => Promise<void>) => {
+    const download = page.waitForEvent('download');
+    await click();
+    const file = await download;
+    return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) };
+  };
+  const menu = page.getByRole('group', { name: 'Lyrics', exact: true });
+  const open = () => page.getByRole('button', { name: 'Lyrics', exact: true }).click();
+
+  await open();
+  await expect(menu).toContainText('Partial SongNo lyrics yet');
+  const one = await save(() => menu.getByRole('link', { name: /^Fixture Song/ }).click());
+  expect(one.name).toBe('Fixture Song - Lyrics.pdf');
+  expect(one.bytes.equals(source)).toBe(true);
+  await open();
+  const all = await save(() => menu.getByRole('button', { name: /^All lyrics/ }).click());
+  expect(all.name).toBe('Setlist - Lyrics.zip');
+  expect(all.bytes.includes('01 Fixture Song - Lyrics.pdf') && all.bytes.includes(source)).toBe(true);
+
+  await page.goto('/songs/fixture-song?mixer=1');
+  const daw = await save(() => page.getByRole('link', { name: 'Download the lyrics (PDF)' }).click());
+  expect(daw.bytes.equals(source)).toBe(true);
+  await page.goto('/songs/partial-song?mixer=1');
+  await expect(page.getByRole('button', { name: 'No lyrics yet' })).toBeDisabled();
 });

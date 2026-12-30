@@ -702,9 +702,10 @@ export default function SongPlayer({
         onToggleCount={() => onCount({ enabled: !mixRef.current.count.enabled })}
         onToggleMixer={() => setMixerOpen((v) => !v)}
         onToggleComments={() => (desktop ? setCollapsed(!collapsed) : setCommentsOpen(true))}
+        lyricsHref={manifest.hasLyrics ? `/api/songs/${slug}/lyrics` : null}
         downloads={{
           items: manifest.tracks.map((x) => ({ id: x.slot, name: x.displayName, bytes: x.bytes, flacBytes: x.flacBytes, wavBytes: x.wavBytes })),
-          text: { heading: t.stems, all: t.allStems, noLossless: t.noLossless, someLossless: t.someLossless },
+          text: { button: t.downloadMenu, heading: t.stems, all: t.allStems, noLossless: t.noLossless, someLossless: t.someLossless },
           busy: downloadPct !== null,
           onMix: () => setMixOpen(true),
           onPick: (format, slot) => void downloadStems(format, slot),

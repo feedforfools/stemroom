@@ -3,6 +3,10 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 export const URL_TTL_SEC = 6 * 3600;
 
+// RFC 6266: the plain name for old browsers, the UTF-8 one for accents
+const attachment = (name: string) =>
+  `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`;
+
 let client: S3Client | undefined;
 
 function s3(): S3Client {
@@ -18,8 +22,9 @@ function s3(): S3Client {
   return client;
 }
 
-export function signGet(key: string): Promise<string> {
-  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: process.env.R2_BUCKET, Key: key }), {
+/** `saveAs`: the browser saves the file under this name instead of opening it. */
+export function signGet(key: string, saveAs?: string): Promise<string> {
+  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: process.env.R2_BUCKET, Key: key, ResponseContentDisposition: saveAs && attachment(saveAs) }), {
     expiresIn: URL_TTL_SEC,
   });
 }

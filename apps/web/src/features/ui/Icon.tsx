@@ -39,6 +39,7 @@ const PATHS = {
     </g>
   ),
   comment: <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 16V7A1.5 1.5 0 0 1 5 5.5z" />,
+  lyrics: <path d="M6.5 3.5h7.5l4 4v13h-11.5zM14 3.5v4h4M9.5 12h5.5m-5.5 4h5.5" />,
   download: <path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" />,
   arrow: <path d="M4 12h16m-7-7 7 7-7 7" />,
   back: <path d="m14.5 6-6 6 6 6" />,

@@ -163,7 +163,8 @@ Each requirement is one testable statement. Section 12 lists how to accept each 
 - **DL-4 (MUST)**: The mix file name is `<Song title> - <Member short name> mix.wav`. The dialog shows render progress and can be cancelled.
 - **DL-5 (SHOULD)**: "All stems" makes a ZIP in the browser (with `fflate`) of all track files, as M4A, WAV or FLAC.
 - **DL-6 (MUST)**: The song page has one "Download" menu: my mix (DL-2), all stems (DL-5) and each stem, with a choice of M4A, WAV or FLAC for the stems. R2 holds the source as FLAC, which loses nothing. For a WAV, the browser converts the FLAC and checks the hash of the samples (tag `PCM_SHA256`), so the audio is exactly that of the source; the download fails if it is not. Both are for downloads only: playback always uses the compressed file.
-- **DL-7 (MUST)**: The setlist has a "Download" menu: all online songs, or one, as M4A, WAV or FLAC. It makes one ZIP per song, one after the other, because a whole WAV setlist does not fit in browser memory.
+- **DL-7 (MUST)**: The setlist has a "Stems" menu: all online songs, or one, as M4A, WAV or FLAC. It makes one ZIP per song, one after the other, because a whole WAV setlist does not fit in browser memory.
+- **DL-8 (SHOULD)**: A song can have one lyrics PDF, `lyrics.pdf` in its folder. The setlist has a "Lyrics" menu: the PDF of each song that opens, or all in one ZIP. The song page has a "Lyrics" button, disabled while the song has none. Missing lyrics never change the status of a song (SL-4). The file name is `<Song title> - Lyrics.pdf`.
 
 ### Comments (CM)
 
@@ -349,6 +350,7 @@ CREATE TABLE songs (
   duration_sec      double precision NOT NULL, -- length of the audio files
   tempo_map         jsonb NOT NULL,            -- TempoMap, see section 7
   tempo_midi_key    text,                      -- R2 key of the source MIDI; NULL = not uploaded yet
+  lyrics_key        text,                          -- R2 key of the lyrics PDF (DL-8)
   is_online         boolean NOT NULL DEFAULT true, -- 'online' in song.yaml (SL-4)
   missing           text[] NOT NULL DEFAULT '{}',  -- stems and files that are expected but not there
   tempo_offset_sec  double precision NOT NULL DEFAULT 0, -- song time of MIDI tick 0
@@ -462,13 +464,14 @@ The admin keeps one setlist folder on the computer and runs `pnpm ingest <setlis
 setlist.txt
 _cues/48 VERSE.m4a
 dream-big/song.yaml
+dream-big/lyrics.pdf
 dream-big/midi/tempo.mid
 dream-big/aac/lv.m4a
 dream-big/flac/lv.flac
 dream-big/peaks/lv.peaks
 ```
 
-- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/flac`, `application/octet-stream` (peaks), `audio/midi`, `application/yaml`, `text/plain` (`setlist.txt`).
+- **ST-3 (MUST)**: Names are fixed, so a new version replaces the old file. Each object has its SHA-256 as metadata (`sha256`), and `Cache-Control: no-cache`. `Content-Type`: `audio/mp4`, `audio/flac`, `application/octet-stream` (peaks), `audio/midi`, `application/pdf` (lyrics), `application/yaml`, `text/plain` (`setlist.txt`).
 - **ST-4 (MUST)**: The web app makes presigned `GET` URLs that expire after 6 hours. R2 presigned URLs work only on the S3 API domain `<ACCOUNT_ID>.r2.cloudflarestorage.com`, not on custom domains. The longest allowed expiry is 7 days.
 - **ST-5 (MUST)**: Bucket CORS rule (the browser calls `fetch()` on the presigned URLs):
 

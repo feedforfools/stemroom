@@ -55,6 +55,7 @@ export async function listSongs(memberId: string | null): Promise<SongListItem[]
     bytes: filesOf.get(s.id)?.bytes ?? 0,
     flacBytes: filesOf.get(s.id)?.flacBytes ?? null,
     wavBytes: filesOf.get(s.id)?.wavBytes ?? null,
+    hasLyrics: s.lyrics_key !== null,
   }));
 }
 
@@ -96,6 +97,7 @@ export async function getManifest(slug: string): Promise<SongManifest | null> {
         wavBytes: t.wav_bytes,
       })),
     ),
+    hasLyrics: song.lyrics_key !== null,
     practice: await signPractice(song.practice),
     urlsExpireAt: new Date(Date.now() + URL_TTL_SEC * 1000).toISOString(),
   };

@@ -54,6 +54,7 @@ export const SongListItem = z.object({
   bytes: z.number().int(), // all stems, compressed
   flacBytes: z.number().int().nullable(), // null = a stem has no lossless file
   wavBytes: z.number().int().nullable(),
+  hasLyrics: z.boolean(), // DL-8
 });
 export type SongListItem = z.infer<typeof SongListItem>;
 
@@ -100,6 +101,7 @@ export const SongManifest = z.object({
       wavBytes: z.number().int().nullable(), // size of the WAV that the browser makes from it
     }),
   ),
+  hasLyrics: z.boolean(), // DL-8: the PDF is at /api/songs/[slug]/lyrics
   practice: z.array(PracticeLink), // empty = imported before the phone mixes existed
   urlsExpireAt: iso,
 });
@@ -137,6 +139,7 @@ export const ImportManifest = z.object({
   durationSec: z.number(),
   tempoMap: TempoMap,
   tempoMidiKey: z.string().optional(), // absent = no MIDI file yet
+  lyricsKey: z.string().optional(), // DL-8; absent = no lyrics yet
   online: z.boolean(),
   missing: z.array(z.string()),
   tracks: z.array(

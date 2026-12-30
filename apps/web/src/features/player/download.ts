@@ -29,7 +29,8 @@ export function saveBlob(blob: Blob, fileName: string) {
 
 // DL-6: lossless files are streamed and never enter the audio cache of the player.
 export async function* fetchChunks(url: string, signal: AbortSignal, onBytes: (n: number) => void): Chunks {
-  const res = await fetch(url, { signal });
+  // no-store: Chrome may answer from the copy that a plain link to the same URL left behind, which has no CORS headers
+  const res = await fetch(url, { signal, cache: 'no-store' });
   if (!res.ok || !res.body) throw new Error(`download failed: ${res.status}`);
   const reader = res.body.getReader();
   for (;;) {

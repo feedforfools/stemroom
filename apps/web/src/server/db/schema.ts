@@ -59,6 +59,7 @@ export const songs = pgTable('songs', {
   duration_sec: doublePrecision().notNull(), // length of the audio files
   tempo_map: jsonb().$type<TempoMap>().notNull(),
   tempo_midi_key: text(), // R2 key of the source MIDI. Null = not uploaded yet.
+  lyrics_key: text(), // R2 key of the lyrics PDF (DL-8). Null = no lyrics yet.
   is_online: boolean().notNull().default(true), // 'online' in song.yaml
   missing: text().array().notNull().default(sql`'{}'`), // what song.yaml expects and the folder did not have
   practice: jsonb().$type<PracticeMix[]>().notNull().default([]), // the phone mixes (PH-2)

@@ -14,6 +14,7 @@ export function importSong(db: Db, manifest: ImportManifest): Promise<{ songId: 
       duration_sec: manifest.durationSec,
       tempo_map: manifest.tempoMap,
       tempo_midi_key: manifest.tempoMidiKey ?? null,
+      lyrics_key: manifest.lyricsKey ?? null,
       is_online: manifest.online,
       missing: manifest.missing,
       practice: manifest.practice ?? [],

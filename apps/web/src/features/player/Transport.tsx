@@ -40,6 +40,7 @@ export type TransportProps = {
   onToggleCount: () => void;
   onToggleMixer: () => void;
   onToggleComments: () => void;
+  lyricsHref: string | null; // DL-8; null = no lyrics yet
   downloads: DownloadMenuProps<TrackSlot>;
   // SongPlayer's requestAnimationFrame loop fills every [data-lcd] slot inside this element (EN-5, NFR-12)
   lcdRef: RefObject<HTMLDivElement | null>;
@@ -143,6 +144,17 @@ export default function Transport({ lcdRef, ...p }: TransportProps) {
             <span className="inline md:hidden lg:inline">{en.comments.title}</span>
             {p.openComments > 0 && <span className="font-mono text-xs text-accent">{p.openComments}</span>}
           </button>
+          {p.lyricsHref ? (
+            <a href={p.lyricsHref} download className="btn px-2" aria-label={t.downloadLyrics} title={t.downloadLyrics}>
+              <Icon name="lyrics" size={18} />
+              <span className="inline md:hidden lg:inline">{t.lyrics}</span>
+            </a>
+          ) : (
+            <button type="button" className="btn px-2" disabled aria-label={t.noLyrics} title={t.noLyrics}>
+              <Icon name="lyrics" size={18} />
+              <span className="inline md:hidden lg:inline">{t.lyrics}</span>
+            </button>
+          )}
           <DownloadMenu {...p.downloads} />
         </div>
       </div>

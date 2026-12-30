@@ -117,6 +117,7 @@ export const sha256 = (data: Uint8Array): string => createHash('sha256').update(
 export const objectKeys = {
   yaml: (slug: string) => `${slug}/song.yaml`,
   midi: (slug: string) => `${slug}/midi/tempo.mid`, // one fixed name, so a renamed file leaves nothing behind
+  lyrics: (slug: string) => `${slug}/lyrics.pdf`,
   aac: (slug: string, name: string) => `${slug}/aac/${name}.m4a`,
   flac: (slug: string, name: string) => `${slug}/flac/${name}.flac`,
   practice: (slug: string, name: string) => `${slug}/practice/${name}.m4a`,

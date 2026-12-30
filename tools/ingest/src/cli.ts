@@ -99,6 +99,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
   const midis = [...(await filesIn(path.join(folder, 'midi'), /\.midi?$/i)).values()];
   if (midis.length > 1) throw new Error(`midi/ takes one file with tempo and cues, found: ${midis.map((f) => path.basename(f)).join(', ')}`);
   const midiFile = midis[0];
+  const lyricsFile = (await filesIn(folder, /\.pdf$/i)).get('lyrics'); // DL-8
   const midi = midiFile ? await fs.readFile(midiFile) : undefined;
   const { notes, hasTempo, hasMeter } = midi ? midiInfo(midi) : { notes: [], hasTempo: false, hasMeter: false };
   const recordings = [...(await filesIn(path.join(folder, SONG_CUES_DIR), CUE_FILES)).values()];
@@ -223,6 +224,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
 
     uploads.push({ key: objectKeys.yaml(slug), file: yamlPath, contentType: 'application/yaml' });
     if (midiFile) uploads.push({ key: objectKeys.midi(slug), file: midiFile, contentType: 'audio/midi' });
+    if (lyricsFile) uploads.push({ key: objectKeys.lyrics(slug), file: lyricsFile, contentType: 'application/pdf' });
 
     const manifest = ImportManifest.parse({
       slug,
@@ -234,6 +236,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       durationSec: longestSec,
       tempoMap,
       tempoMidiKey: midiFile && objectKeys.midi(slug),
+      lyricsKey: lyricsFile && objectKeys.lyrics(slug),
       online: song.online,
       missing,
       tracks,
@@ -249,6 +252,7 @@ export async function runIngest(folder: string, opts: Options = {}): Promise<{ m
       `tempo events: ${tempoMap.tempos.length}, time signatures: ${tempoMap.timeSignatures.length}, sections: ${
         tempoMap.markers.map((m) => `${m.name} (bar ${timeline.barBeatAt(timeline.secondsAt(m.tick)).bar})`).join(', ') || 'none'
       }`,
+      `lyrics: ${lyricsFile ? 'yes' : 'none (no lyrics.pdf)'}`,
     ];
     if (appUrl && songOpens(status)) lines.push(`song URL: ${appUrl}/songs/${slug}`);
 

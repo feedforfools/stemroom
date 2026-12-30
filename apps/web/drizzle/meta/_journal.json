@@ -43,6 +43,13 @@
       "when": 1798298414920,
       "tag": "0005_practice_and_backing_vocals",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798631923388,
+      "tag": "0006_song_lyrics",
+      "breakpoints": true
     }
   ]
 }

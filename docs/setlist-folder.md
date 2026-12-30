@@ -16,6 +16,7 @@ My Setlist/
     52 CHORUS.m4a
   Dream Big/
     song.yaml
+    lyrics.pdf        optional: the text of the song
     midi/
       tempo.mid       tempo and cues
     wav/
@@ -86,6 +87,10 @@ One WAV per stem, with these names:
 The `stems` list takes the names of either column; the files always have the short names. You can add two names of your own per song (for example Percussion). All WAVs start at the same point as the MIDI.
 
 You do not make compressed files: the command makes AAC (256 kbps stereo, 128 kbps mono) from the WAVs, to play, and FLAC without any loss, to download. The app gives the FLAC as it is or turns it back into a WAV. Your WAVs stay on your computer only.
+
+## Lyrics
+
+One PDF per song, `lyrics.pdf`, in the song folder next to `song.yaml`. The band downloads it from the setlist and from the song page. A song without it is not partial; the buttons say "No lyrics yet". The summary after the import shows `lyrics: yes` or `lyrics: none`. To take the lyrics away, delete the file and run the command again.
 
 ## MIDI
 
